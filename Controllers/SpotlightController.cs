@@ -99,22 +99,8 @@ internal sealed class SpotlightController : ISpotlightController, IAsyncDisposab
             return;
         }
 
-        _nativeRegistered = RegisterHotKey(_hwnd, HotkeyId, MOD_ALT | MOD_NOREPEAT, VK_SPACE);
-        if (_nativeRegistered)
-        {
-            RuntimeLog.Log(LogTag, "Alt+Space registered with Windows");
-            UpdateKeyboardHook();
-            return;
-        }
-
-        int error = Marshal.GetLastWin32Error();
-        if (error == ErrorHotkeyAlreadyRegistered && EnsureKeyboardHook())
-        {
-            RuntimeLog.Warn(LogTag, "Alt+Space is owned by another app; keyboard fallback enabled");
-            return;
-        }
-
-        RuntimeLog.Warn(LogTag, $"Could not enable Alt+Space (Win32={error})");
+        // Never register Alt+Space globally so launchers like Flow Launcher keep it.
+        return;
     }
 
     internal void ToggleSpotlight()

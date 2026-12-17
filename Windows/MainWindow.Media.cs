@@ -218,7 +218,7 @@ public partial class MainWindow
         UpdatePictureInPictureBadge(info.IsPictureInPicture && (result.HasRealTrack || info.IsAnyMediaPlaying));
 
         string renderedSource = result.RenderedSource;
-        bool isSpotify = !info.IsMetadataPending && result.HasRealTrack && MediaPlatformExtensions.ParsePlatform(renderedSource) == MediaPlatform.Spotify;
+        bool hasTrack = !info.IsMetadataPending && result.HasRealTrack;
         bool isYouTube = result.HasRealTrack && (
             MediaPlatformExtensions.ParsePlatform(renderedSource) is MediaPlatform.YouTube or MediaPlatform.Browser ||
             !string.IsNullOrEmpty(info.YouTubeVideoId) ||
@@ -229,22 +229,14 @@ public partial class MainWindow
         if (result.IsNewTrack || enteringMetadataPending)
         {
             ClearLyrics();
-            if (isSpotify) FetchLyricsForTrack(info).SafeFireAndForget("LYRICS");
+            if (hasTrack) FetchLyricsForTrack(info).SafeFireAndForget("LYRICS");
             else if (isYouTube) FetchSubtitlesForTrack(info).SafeFireAndForget("SUBTITLES");
         }
-        else
+        else if (hasTrack && !isThumbnailOnlyUpdate &&
+                 (_currentLyrics == null || _currentLyrics.Count == 0) &&
+                 string.IsNullOrEmpty(_lyricsTrackKey))
         {
-            if (isSpotify && info.Platform == MediaPlatform.Spotify && !isThumbnailOnlyUpdate &&
-                (_syncedTextSource == SyncedTextSource.YouTubeSubtitles ||
-                 (_currentLyrics == null && string.IsNullOrEmpty(_lyricsTrackKey))))
-                FetchLyricsForTrack(info).SafeFireAndForget("LYRICS");
-
-            if (!isSpotify && isYouTube && !string.IsNullOrEmpty(info.YouTubeVideoId))
-            {
-                string targetKey = $"yt:{info.YouTubeVideoId}";
-                if (targetKey != _lyricsTrackKey || (!_isLyricsActive && (_currentLyrics == null || _currentLyrics.Count == 0)))
-                    FetchSubtitlesForTrack(info).SafeFireAndForget("SUBTITLES");
-            }
+            FetchLyricsForTrack(info).SafeFireAndForget("LYRICS");
         }
 
         if (!isThumbnailOnlyUpdate) PrefetchSpotifyLyrics(info);

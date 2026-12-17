@@ -31,7 +31,9 @@ public partial class MainWindow
 
     private void LyricsTimer_Tick(object? sender, EventArgs e)
     {
-        if (_isExpanded && !_isMusicExpanded && _isLyricsActive)
+        bool canTick = (_isExpanded && !_isMusicExpanded && _isLyricsActive) ||
+            (!_isExpanded && _isMusicCompactMode && _currentLyrics != null && _currentLyrics.Count > 0);
+        if (canTick)
         {
             UpdateLyricsDisplay();
         }
@@ -169,7 +171,8 @@ public partial class MainWindow
     {
         bool isExpanded = _isExpanded || _isMusicExpanded;
 
-        bool shouldRunLyrics = _isExpanded && !_isMusicExpanded;
+        bool shouldRunLyrics = (_isExpanded && !_isMusicExpanded) ||
+            (!_isExpanded && _isMusicCompactMode && _currentLyrics != null && _currentLyrics.Count > 0);
         bool shouldRunVolumeSync = _isExpanded && _isMusicExpanded;
 
         MediaPlayback.UpdateProgressTimerState();

@@ -77,11 +77,21 @@ public sealed class SettingsService : ISettingsService, IAsyncDisposable, IDispo
             ?? new LoadResponseDto(new NotchSettings { SettingsVersion = SettingsMigrator.CurrentVersion }, []);
         if (resp.Warnings.Count > 0)
         {
+            bool hasCryptoWarning = false;
             foreach (string warning in resp.Warnings)
             {
                 RuntimeLog.Warn(nameof(SettingsService), warning);
+                if (warning.Contains("encrypt", StringComparison.OrdinalIgnoreCase) ||
+                    warning.Contains("dpapi", StringComparison.OrdinalIgnoreCase) ||
+                    warning.Contains("protect", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasCryptoWarning = true;
+                }
             }
-            DispatchSaveWarning(Loc.Get("error.apiKeyEncrypt"));
+            if (hasCryptoWarning)
+            {
+                DispatchSaveWarning(Loc.Get("error.apiKeyEncrypt"));
+            }
         }
 
         return resp.Settings;
@@ -355,9 +365,5 @@ public sealed class SettingsService : ISettingsService, IAsyncDisposable, IDispo
     }
 
     private static void ShowApiKeySaveWarning(string message) =>
-        System.Windows.MessageBox.Show(
-            message,
-            Loc.Get("error.settingsNotSavedTitle"),
-            System.Windows.MessageBoxButton.OK,
-            System.Windows.MessageBoxImage.Warning);
+        RuntimeLog.Warn(nameof(SettingsService), message);
 }

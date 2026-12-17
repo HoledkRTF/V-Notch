@@ -7,8 +7,10 @@ namespace VNotch.Services;
 internal static class AnimationConfig
 {
     public const int MinFps = 30;
-    // User-selectable animation target, independent of display refresh rate.
-    public const int MaxFps = 550;
+    // Keep the auto target on the display's native refresh up to 240 Hz. Capping below the
+    // refresh rate (for example 120 on a 144 Hz screen) makes animation clocks skip and
+    // repeat display frames, which reads as uneven motion.
+    public const int MaxFps = 240;
 
     private static int _targetFps = MaxFps;
     private static int _configuredFps = MaxFps;

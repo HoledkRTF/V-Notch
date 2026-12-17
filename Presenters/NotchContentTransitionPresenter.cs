@@ -38,15 +38,6 @@ public sealed class NotchContentTransitionPresenter : IDisposable
         _refs = refs ?? throw new ArgumentNullException(nameof(refs));
     }
 
-    private static readonly CubicEase ExpandedSwitchEnterEase = CreateFrozenCubicInOut();
-
-    private static CubicEase CreateFrozenCubicInOut()
-    {
-        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
-        ease.Freeze();
-        return ease;
-    }
-
     public void TransitionContent(TransitionPlan plan, Action<TransitionExecutionResult> onCompleted)
     {
         if (_disposed)
@@ -96,12 +87,14 @@ public sealed class NotchContentTransitionPresenter : IDisposable
         bool returningFromAiUsage = plan.FromView == NotchView.AiUsage && plan.TargetView == NotchView.Media;
         bool aiDetailTransition = IsAiDetailTransition(plan) && !returningFromAiUsage;
         // Keep the returning page's motion on the shell's clock, at native text scale.
+        // Tab switches lead with the incoming page: it fades in fast while the outgoing
+        // page holds briefly and then clears, so the card never dips to a blank dark frame.
         var enterDuration = switchingExpandedView && !returningFromAiUsage
-            ? new Duration(TimeSpan.FromMilliseconds(Math.Min(aiDetailTransition ? 280 : 320, plan.Motion.Duration.TimeSpan.TotalMilliseconds)))
+            ? new Duration(TimeSpan.FromMilliseconds(Math.Min(aiDetailTransition ? 280 : 200, plan.Motion.Duration.TimeSpan.TotalMilliseconds)))
             : plan.Motion.Duration;
         var exitDuration = switchingExpandedView
             ? new Duration(TimeSpan.FromMilliseconds(Math.Min(returningFromAiUsage ? AnimationPrimitives._dur150.TimeSpan.TotalMilliseconds
-                : aiDetailTransition ? 160 : 190, plan.Motion.Duration.TimeSpan.TotalMilliseconds)))
+                : aiDetailTransition ? 160 : 150, plan.Motion.Duration.TimeSpan.TotalMilliseconds)))
             : plan.Motion.Duration;
 
         // Chuẩn bị target element theo Rule D3: Lấy opacity hiện tại TRƯỚC KHI dừng animation clock.
@@ -131,7 +124,7 @@ public sealed class NotchContentTransitionPresenter : IDisposable
         var fadeIn = new DoubleAnimation(targetStartOpacity, 1.0, enterDuration)
         {
             EasingFunction = returningFromAiUsage ? plan.Motion.Easing : aiDetailTransition ? AnimationPrimitives._easeAppleOut
-                : switchingExpandedView ? ExpandedSwitchEnterEase : plan.Motion.Easing,
+                : switchingExpandedView ? AnimationPrimitives._easeUiOut : plan.Motion.Easing,
             FillBehavior = FillBehavior.HoldEnd
         };
         Timeline.SetDesiredFrameRate(fadeIn, fps);
@@ -237,7 +230,7 @@ public sealed class NotchContentTransitionPresenter : IDisposable
             var fadeOut = new DoubleAnimation(currentElOpacity, 0.0, exitDuration)
             {
                 EasingFunction = returningFromAiUsage ? AnimationPrimitives._easeQuadOut : aiDetailTransition ? AnimationPrimitives._easeAppleOut
-                    : switchingExpandedView ? AnimationPrimitives._easeQuadInOut : plan.Motion.Easing
+                    : switchingExpandedView ? AnimationPrimitives._easeQuadIn : plan.Motion.Easing
             };
             Timeline.SetDesiredFrameRate(fadeOut, fps);
             fadeOut.Completed += (_, _) =>

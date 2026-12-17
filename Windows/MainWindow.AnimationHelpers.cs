@@ -610,6 +610,9 @@ public partial class MainWindow
             ? _settings.DynamicIslandWidth
             : _settings.Width;
 
+        if (_isMusicCompactMode && _hasCompactLyricLine)
+            width = Math.Max(width, 380);
+
         return width;
     }
 

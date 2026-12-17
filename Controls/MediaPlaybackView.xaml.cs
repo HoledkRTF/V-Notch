@@ -173,6 +173,12 @@ public sealed partial class MediaPlaybackView : UserControl, IDisposable
         ExecuteNextTrackAsync().SafeFireAndForget("MEDIA-CTRL");
     }
 
+    internal void LyricsToggleButton_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        (Window.GetWindow(this) as MainWindow)?.ToggleOrRetryLyricsFromButton();
+    }
+
     private async Task ExecuteNextTrackAsync()
     {
         if (_disposed || _viewModel == null) return;

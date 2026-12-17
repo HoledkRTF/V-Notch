@@ -145,6 +145,7 @@ c1.513-0.625,3.253-0.275,4.407,0.885l17.862,17.951c2.088,2.098,2.088,5.488,0,7.5
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
 
                                                 <ctrl:ActionBorder x:Name="PrevButton" AutomationProperties.Name="Previous Track"
@@ -263,6 +264,27 @@ c1.513-0.625,3.253-0.275,4.407,0.885l17.862,17.951c2.088,2.098,2.088,5.488,0,7.5
                                                             </Path.RenderTransform>
                                                         </Path>
                                                     </Canvas>
+                                                    </Viewbox>
+                                                </ctrl:ActionBorder>
+
+                                                <ctrl:ActionBorder x:Name="LyricsToggleButton" AutomationProperties.Name="Lyrics"
+                                                        Grid.Column="3"
+                                                        Background="Transparent"
+                                                        CornerRadius="8"
+                                                        Cursor="Hand"
+                                                        Click="LyricsToggleButton_Click"
+                                                        MouseEnter="MediaButton_MouseEnter"
+                                                        MouseLeave="MediaButton_MouseLeave"
+                                                        Width="28" Height="26"
+                                                        Margin="4,0,0,0"
+                                                        HorizontalAlignment="Right"
+                                                        RenderTransformOrigin="0.5,0.5">
+                                                    <Border.RenderTransform>
+                                                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                                    </Border.RenderTransform>
+                                                    <Viewbox Width="13" Height="13" Stretch="Uniform">
+                                                        <Path Fill="{x:Static svc:UiPalette.SecondaryBrush}"
+                                                              Data="M4,4 H20 V15 H8 L4,19 Z M7,8 H17 V9.5 H7 Z M7,11 H14 V12.5 H7 Z"/>
                                                     </Viewbox>
                                                 </ctrl:ActionBorder>
                                         </Grid>
