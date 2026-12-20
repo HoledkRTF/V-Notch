@@ -23,6 +23,44 @@ public sealed class ScreenCaptureVisibilityTests
         Assert.Equal(0, changes);
     });
 
+    [Fact]
+    public void FullscreenPollDetectsEntryAndExitForSameForegroundWhileAutoHideSuppressed() => SharedStaTestRunner.RunAsync(async ct =>
+    {
+        IntPtr foreground = new(1234);
+        bool fullscreen = false;
+        bool suppressed = true;
+        var settings = new NotchSettings { ShrinkOnFullscreen = false };
+        using var controller = new FullscreenAutoHideController(
+            () => new IntPtr(1), settings,
+            isAutoHideSuppressed: () => suppressed,
+            isVisibilityFrozen: () => false,
+            getForegroundWindow: () => foreground,
+            isFullscreenAppActive: (hwnd, _) => hwnd == foreground && fullscreen);
+        // Keep the timer idle; the test drives the same poll entry point directly.
+        settings.ShrinkOnFullscreen = true;
+        var states = new List<bool>();
+        int hideChanges = 0;
+        controller.FullscreenAppStateChanged += states.Add;
+        controller.HideStateChanged += _ => hideChanges++;
+        var poll = typeof(FullscreenAutoHideController).GetMethod("PollTimer_Tick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        fullscreen = true;
+        poll.Invoke(controller, [null]);
+        await TestWait.UntilAsync(() => states.Count == 1, "fullscreen entry poll", ct);
+        Assert.Equal(new[] { true }, states);
+        Assert.True(controller.IsFullscreenAppActive);
+        Assert.False(controller.IsHiddenByFullscreen);
+        Assert.Equal(0, hideChanges);
+
+        fullscreen = false;
+        poll.Invoke(controller, [null]);
+        await TestWait.UntilAsync(() => states.Count == 2, "fullscreen exit poll", ct);
+        Assert.Equal(new[] { true, false }, states);
+        Assert.False(controller.IsFullscreenAppActive);
+        Assert.False(controller.IsHiddenByFullscreen);
+        Assert.Equal(0, hideChanges);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

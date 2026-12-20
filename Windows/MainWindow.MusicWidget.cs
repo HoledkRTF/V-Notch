@@ -115,6 +115,7 @@ public partial class MainWindow
             UpdateProgressSectionLayout();
             _transitionCoordinator.CompleteTransition(generation);
             UpdateProgressTimerState();
+            ApplyFullscreenPresentation();
         });
 
         MediaPlayback.MediaControls.BeginAnimation(OpacityProperty, null);

@@ -13,7 +13,7 @@ use windows::Win32::Media::MediaFoundation::{
     IMFMediaBuffer, IMFMediaType, IMFSample, IMFSourceReader, MF_MT_AUDIO_BITS_PER_SAMPLE,
     MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
     MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_VERSION, MFAudioFormat_PCM, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFSTARTUP_LITE, MFStartup,
+    MFCreateSourceReaderFromURL, MFSTARTUP_FULL, MFStartup,
 };
 use windows::core::PCWSTR;
 use windows_sys::Win32::Media::Audio::{
@@ -154,7 +154,7 @@ static MF_INIT: OnceLock<i32> = OnceLock::new();
 fn ensure_mf_started() -> i32 {
     *MF_INIT.get_or_init(|| {
         // SAFETY: `MFStartup` initializes Media Foundation once per process.
-        unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }.map_or_else(|e| e.code().0, |()| 0)
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_or_else(|e| e.code().0, |()| 0)
     })
 }
 
@@ -433,6 +433,21 @@ fn configure_pcm_reader(reader: &IMFSourceReader, stream_idx: u32) -> Result<(u3
 }
 
 fn decode_media_foundation_pcm(path_utf16: &[u16]) -> Result<(Vec<i16>, u32, u32), i32> {
+    let (mut pcm, channels, sample_rate) =
+        decode_media_foundation_pcm_raw(path_utf16, SPOTLIGHT_MAX_DECODED_BYTES)?;
+    soften_and_normalize_pcm(&mut pcm, usize::try_from(channels).unwrap_or(1));
+    Ok((pcm, channels, sample_rate))
+}
+
+/// Decodes a media file to raw 16-bit PCM without softening or normalization.
+///
+/// # Errors
+/// Returns an `HRESULT` when Media Foundation cannot open, configure, or decode the file,
+/// or when the decoded PCM exceeds `max_bytes`.
+pub(crate) fn decode_media_foundation_pcm_raw(
+    path_utf16: &[u16],
+    max_bytes: usize,
+) -> Result<(Vec<i16>, u32, u32), i32> {
     let _com = ComMtaGuard::enter();
     let mf_hr = ensure_mf_started();
     if mf_hr < 0 {
@@ -448,26 +463,29 @@ fn decode_media_foundation_pcm(path_utf16: &[u16]) -> Result<(Vec<i16>, u32, u32
             .map_err(|e| e.code().0)?;
     let (channels, sample_rate) = configure_pcm_reader(&reader, stream_idx)?;
     // SAFETY: `reader` is validly configured for `stream_idx` above.
-    let raw_bytes = unsafe { read_all_audio_bytes(&reader, stream_idx) }?;
-    let mut pcm: Vec<i16> = raw_bytes
+    let raw_bytes = unsafe { read_all_audio_bytes_limited(&reader, stream_idx, max_bytes) }?;
+    let pcm: Vec<i16> = raw_bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|&b| i16::from_le_bytes(b))
         .collect();
-    soften_and_normalize_pcm(&mut pcm, usize::try_from(channels).unwrap_or(1));
     Ok((pcm, channels, sample_rate))
 }
 
-fn check_decoded_byte_limit(current_len: usize, incoming: usize) -> Result<(), i32> {
-    if current_len.saturating_add(incoming) > SPOTLIGHT_MAX_DECODED_BYTES {
+fn check_decoded_byte_limit(current_len: usize, incoming: usize, max_bytes: usize) -> Result<(), i32> {
+    if current_len.saturating_add(incoming) > max_bytes {
         Err(-2_147_024_882_i32) // E_OUTOFMEMORY matching SpotlightSfx.cpp:122
     } else {
         Ok(())
     }
 }
 
-fn append_sample_bytes(sample: &IMFSample, raw: &mut Vec<u8>) -> Result<(), i32> {
+fn append_sample_bytes_limited(
+    sample: &IMFSample,
+    raw: &mut Vec<u8>,
+    max_bytes: usize,
+) -> Result<(), i32> {
     // SAFETY: Valid `IMFSample` buffer conversion and contiguous byte lock/unlock.
     unsafe {
         let buffer: IMFMediaBuffer = sample.ConvertToContiguousBuffer().map_err(|e| e.code().0)?;
@@ -476,7 +494,7 @@ fn append_sample_bytes(sample: &IMFSample, raw: &mut Vec<u8>) -> Result<(), i32>
             .Lock(&raw mut ptr, None, Some(&raw mut len))
             .map_err(|e| e.code().0)?;
         let take = usize::try_from(len).unwrap_or(0);
-        if let Err(hr) = check_decoded_byte_limit(raw.len(), take) {
+        if let Err(hr) = check_decoded_byte_limit(raw.len(), take, max_bytes) {
             let _ = buffer.Unlock();
             return Err(hr);
         }
@@ -490,7 +508,11 @@ fn append_sample_bytes(sample: &IMFSample, raw: &mut Vec<u8>) -> Result<(), i32>
 
 /// # Safety
 /// `reader` must be a valid configured `IMFSourceReader` for `stream_idx`.
-unsafe fn read_all_audio_bytes(reader: &IMFSourceReader, stream_idx: u32) -> Result<Vec<u8>, i32> {
+unsafe fn read_all_audio_bytes_limited(
+    reader: &IMFSourceReader,
+    stream_idx: u32,
+    max_bytes: usize,
+) -> Result<Vec<u8>, i32> {
     let mut raw = Vec::new();
     loop {
         let (mut flags, mut sample_opt) = (0u32, None::<IMFSample>);
@@ -508,7 +530,7 @@ unsafe fn read_all_audio_bytes(reader: &IMFSourceReader, stream_idx: u32) -> Res
                 .map_err(|e| e.code().0)?;
         }
         if let Some(sample) = sample_opt {
-            append_sample_bytes(&sample, &mut raw)?;
+            append_sample_bytes_limited(&sample, &mut raw, max_bytes)?;
         }
         if (flags & 2) != 0 {
             break;
@@ -667,8 +689,18 @@ mod tests {
         }
         assert_eq!(load_spotlight_on(&engine, &[0]), Ok(()));
         assert_eq!(engine.spotlight.lock().pcm, vec![100, -100]);
-        assert!(check_decoded_byte_limit(SPOTLIGHT_MAX_DECODED_BYTES, 1).is_err());
-        assert!(check_decoded_byte_limit(SPOTLIGHT_MAX_DECODED_BYTES - 4, 4).is_ok());
+        assert!(
+            check_decoded_byte_limit(SPOTLIGHT_MAX_DECODED_BYTES, 1, SPOTLIGHT_MAX_DECODED_BYTES)
+                .is_err()
+        );
+        assert!(
+            check_decoded_byte_limit(
+                SPOTLIGHT_MAX_DECODED_BYTES - 4,
+                4,
+                SPOTLIGHT_MAX_DECODED_BYTES
+            )
+            .is_ok()
+        );
     }
 
     #[test]

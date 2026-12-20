@@ -5,7 +5,7 @@ use super::model::{LiquidGlassConfig, NotchSettings};
 /// Minimum allowed animation FPS (`AnimationConfig.MinFps`).
 pub const MIN_ANIMATION_FPS: i32 = 30;
 /// Maximum allowed animation FPS (`AnimationConfig.MaxFps`).
-pub const MAX_ANIMATION_FPS: i32 = 550;
+pub const MAX_ANIMATION_FPS: i32 = 240;
 /// Canonical `"Normal"` process priority string.
 pub const PRIORITY_NORMAL: &str = "Normal";
 /// Canonical `"High"` process priority string.
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(s.dynamic_island_width, 110);
         assert_eq!(s.dynamic_island_height, 40);
         assert_eq!(s.notification_duration, 1000);
-        assert_eq!(s.animation_fps, 550);
+        assert_eq!(s.animation_fps, 240);
         assert!((s.spotify_canvas_brightness - 0.2).abs() < f64::EPSILON);
         assert!((s.opacity - 0.1).abs() < f64::EPSILON);
         assert_eq!(s.process_priority, "Normal");

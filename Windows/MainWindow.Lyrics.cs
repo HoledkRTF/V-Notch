@@ -95,6 +95,49 @@ public partial class MainWindow
     private string? _subtitleRequestKey;
     private static readonly System.Net.Http.HttpClient _sponsorBlockHttp = new() { Timeout = TimeSpan.FromSeconds(2.5) };
     private TimeSpan _lyricIntroOffset = TimeSpan.Zero;
+    private List<(double LyricSec, double CaptionSec)>? _captionAnchors;
+    private double _audioAlignSpeed = 1.0;
+    private double _audioAlignIntercept;
+    private double _audioAlignPlaybackRate = 1.0;
+    private string _audioAlignTrackKey = "";
+    private string _audioAlignStartedKey = "";
+    private string _introDetectTrackKey = "";
+    private bool _introDetectArmed;
+    private int _introSilentFrames;
+    private int _introLoudFrames;
+    private double? _introFirstLoudSec;
+    private DateTime _introLastSampleUtc = DateTime.MinValue;
+    private IAudioMeterInformation? _introAudioMeter;
+
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    private class MMDeviceEnumeratorCom { }
+
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
+    [System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceEnumeratorLite
+    {
+        [System.Runtime.InteropServices.PreserveSig]
+        int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDeviceLite endpoint);
+    }
+
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+    [System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceLite
+    {
+        int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.IUnknown)] out object interfacePtr);
+    }
+
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")]
+    [System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioMeterInformation
+    {
+        int GetPeakValue(out float peak);
+    }
     private string? _sponsorBlockVideoId;
     private bool CanFetchSyncedText => !_cleanedUp &&
         !_isTimerView && !_isAudioView && !_isSecondaryView && !_isCameraView && !_isAiUsageView;
@@ -113,13 +156,22 @@ public partial class MainWindow
             _hasCompactLyricLine = hasLine;
             if (!_isExpanded && _isMusicCompactMode && NotchBorder != null)
             {
-                _collapsedWidth = GetCollapsedWidth();
-                var anim = new DoubleAnimation(_collapsedWidth, TimeSpan.FromMilliseconds(320))
+                if (_fullscreenController?.IsFullscreenAppActive == true)
                 {
-                    EasingFunction = _easeExpOut6
-                };
-                System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(anim, VNotch.Services.AnimationConfig.TargetFps);
-                NotchBorder.BeginAnimation(WidthProperty, anim);
+                    // Compact lyrics lift the fullscreen shrink state: restore the
+                    // normal height, hit testing and the wider lyric pill together.
+                    ApplyFullscreenPresentation();
+                }
+                else
+                {
+                    _collapsedWidth = GetCollapsedWidth();
+                    var anim = new DoubleAnimation(_collapsedWidth, TimeSpan.FromMilliseconds(320))
+                    {
+                        EasingFunction = _easeExpOut6
+                    };
+                    System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(anim, VNotch.Services.AnimationConfig.TargetFps);
+                    NotchBorder.BeginAnimation(WidthProperty, anim);
+                }
             }
         }
     }
@@ -127,7 +179,8 @@ public partial class MainWindow
     private static readonly string[] VersionKeywords =
     [
         "remix", "live", "acoustic", "slowed", "reverb", "sped up", "nightcore",
-        "instrumental", "radio edit", "clean", "explicit", "extended", "remaster", "version"
+        "instrumental", "radio edit", "clean", "explicit", "extended", "remaster", "version",
+        "spanish", "español", "japanese", "korean", "french", "portuguese"
     ];
 
     private static readonly string[] UploadKeywords =
@@ -224,9 +277,7 @@ public partial class MainWindow
         var (_, cleanTrack, cleanArtist) = ExtractGlobalTrackAndArtist(info.CurrentTrack, info.CurrentArtist);
         if (string.IsNullOrWhiteSpace(cleanTrack)) return;
         int dur = info.Duration > TimeSpan.Zero ? (int)info.Duration.TotalSeconds : 0;
-        string? providerOrder = info.Platform == MediaPlatform.Spotify
-            ? _settings.LyricsProviderPriority
-            : "LRCLIB";
+        string? providerOrder = _settings.LyricsProviderPriority;
         var key = (Track: cleanTrack, Artist: cleanArtist, Duration: dur, Priority: providerOrder ?? "");
         if (_lyricsPrefetchKey == key) return;
         _lyricsPrefetchKey = key;
@@ -258,6 +309,7 @@ public partial class MainWindow
         string trackKey = $"{cleanTrack}|{cleanArtist}";
 
         if (trackKey == _lyricsTrackKey && (_currentLyrics != null && _currentLyrics.Count > 0 || !_isLyricsActive)) return;
+        if (!string.Equals(trackKey, _lyricsTrackKey, StringComparison.Ordinal)) ResetAudioAlignment();
         int generation = ++_lyricsFetchGeneration;
         _lyricsTrackKey = trackKey;
         _syncedTextSource = SyncedTextSource.SpotifyLyrics;
@@ -292,15 +344,9 @@ public partial class MainWindow
             ApplySyncedLines(result.Lines, info, provider: result.Provider);
         }
 
-        if (!string.IsNullOrWhiteSpace(info.YouTubeVideoId) && !string.Equals(_sponsorBlockVideoId, info.YouTubeVideoId, StringComparison.Ordinal))
-        {
-            _sponsorBlockVideoId = info.YouTubeVideoId;
-            _ = FetchSponsorBlockIntroOffsetAsync(info.YouTubeVideoId, generation, trackKey);
-        }
+        EnsureVideoIntroAlignment(info);
 
-        string? providerOrder = info.Platform == MediaPlatform.Spotify
-            ? _settings.LyricsProviderPriority
-            : "LRCLIB";
+        string? providerOrder = _settings.LyricsProviderPriority;
 
         LyricsResult? lyrics = await _lyricsService.FetchSyncedLyricsAsync(
             cleanTrack,
@@ -335,6 +381,90 @@ public partial class MainWindow
                 await FetchSubtitlesForTrack(info);
             else
                 ApplySyncedLines(null, info);
+        }
+    }
+
+    private void EnsureVideoIntroAlignment(MediaInfo info)
+    {
+        if (_syncedTextSource != SyncedTextSource.SpotifyLyrics) return;
+        if (!_settings.EnableSpotifyLyrics || !_settings.EnableOnlineLyrics || _settings.EnableLocalOnlyMode) return;
+        string videoId = info.YouTubeVideoId?.Trim() ?? "";
+        if (videoId.Length == 0 || string.IsNullOrEmpty(_lyricsTrackKey)) return;
+        StartAudioAlignmentIfNeeded(info, videoId);
+        if (string.Equals(_sponsorBlockVideoId, videoId, StringComparison.Ordinal)) return;
+
+        _sponsorBlockVideoId = videoId;
+        _lyricIntroOffset = TimeSpan.Zero;
+        _captionAnchors = null;
+        _ = FetchSponsorBlockIntroOffsetAsync(videoId, _lyricsFetchGeneration, _lyricsTrackKey);
+    }
+
+    private void ResetAudioAlignment()
+    {
+        _audioAlignSpeed = 1.0;
+        _audioAlignIntercept = 0.0;
+        _audioAlignPlaybackRate = 1.0;
+        _audioAlignTrackKey = "";
+        _audioAlignStartedKey = "";
+    }
+
+    private void StartAudioAlignmentIfNeeded(MediaInfo info, string videoId)
+    {
+        if (_syncedTextSource != SyncedTextSource.SpotifyLyrics) return;
+        if (!_settings.EnableSpotifyLyrics || !_settings.EnableOnlineLyrics || _settings.EnableLocalOnlyMode) return;
+        string trackKey = _lyricsTrackKey;
+        if (string.IsNullOrEmpty(trackKey)) return;
+        string startedKey = videoId + "|" + trackKey;
+        if (string.Equals(_audioAlignStartedKey, startedKey, StringComparison.Ordinal)) return;
+        var (_, cleanTrack, cleanArtist) = ExtractGlobalTrackAndArtist(info.CurrentTrack, info.CurrentArtist);
+        if (string.IsNullOrWhiteSpace(cleanTrack)) return;
+        _audioAlignStartedKey = startedKey;
+        int durationSec = info.Duration > TimeSpan.Zero ? (int)info.Duration.TotalSeconds : 0;
+        double playbackPos = Math.Max(0.0, GetLyricsPlayback().Position.TotalSeconds);
+        double playbackRate = info.PlaybackRate > 0 ? info.PlaybackRate : 1.0;
+        int generation = _lyricsFetchGeneration;
+        _ = RunAudioAlignmentAsync(videoId, trackKey, cleanTrack, cleanArtist, durationSec, playbackPos, playbackRate, generation);
+    }
+
+    private async Task RunAudioAlignmentAsync(
+        string videoId,
+        string trackKey,
+        string track,
+        string artist,
+        int durationSec,
+        double playbackPos,
+        double playbackRate,
+        int generation)
+    {
+        try
+        {
+            AudioAlignOutcome? outcome = await _lyricsService.StartAudioAlignAsync(
+                videoId, trackKey, track, artist, durationSec, playbackPos);
+            if (outcome == null)
+            {
+                LogLyricsDiag($"AUDIO-ALIGN videoId={videoId} skipped");
+                return;
+            }
+            if (generation != _lyricsFetchGeneration ||
+                !string.Equals(trackKey, _lyricsTrackKey, StringComparison.Ordinal))
+            {
+                return;
+            }
+            if (!outcome.Ok)
+            {
+                LogLyricsDiag($"AUDIO-ALIGN videoId={videoId} failed reason=\"{outcome.Reason}\"");
+                return;
+            }
+            _audioAlignTrackKey = trackKey;
+            _audioAlignSpeed = outcome.Speed;
+            _audioAlignIntercept = outcome.Intercept;
+            _audioAlignPlaybackRate = playbackRate;
+            LogLyricsDiag(
+                $"AUDIO-ALIGN videoId={videoId} speed={outcome.Speed:F5} shift={outcome.ShiftSec:F2}s intercept={outcome.Intercept:F2}s conf={outcome.Confidence:F2} pos={outcome.PlaybackPositionSec:F2}s");
+        }
+        catch (Exception ex)
+        {
+            LogLyricsDiag($"AUDIO-ALIGN videoId={videoId} error=\"{ex.Message}\"");
         }
     }
 
@@ -1070,11 +1200,23 @@ public partial class MainWindow
         transform.BeginAnimation(TranslateTransform.YProperty, slideOut);
     }
 
-    private TimeSpan GetLyricsPosition() => GetLyricsPlayback().Position;
+    // Show words and line changes slightly after their timestamp so a line does
+    // not flip to the next one while the previous line is still being sung.
+    private static readonly TimeSpan LyricsVisualDelay = TimeSpan.FromMilliseconds(300);
+
+    private TimeSpan GetLyricsPosition() => GetDelayedLyricsPosition(GetLyricsPlayback().Position);
+
+    private static TimeSpan GetDelayedLyricsPosition(TimeSpan position)
+    {
+        TimeSpan delayed = position - LyricsVisualDelay;
+        return delayed > TimeSpan.Zero ? delayed : TimeSpan.Zero;
+    }
 
     private string? _lyricClockTrackKey;
     private TimeSpan _lyricClockPos = TimeSpan.Zero;
     private DateTimeOffset _lyricClockAtUtc = DateTimeOffset.MinValue;
+    private bool _lyricClockWasPlaying;
+    private double? _lyricClockRejectedSec;
 
     private (TimeSpan Position, bool Playing) GetLyricsPlayback()
     {
@@ -1089,22 +1231,47 @@ public partial class MainWindow
             _lyricClockTrackKey = _lyricsTrackKey;
             _lyricClockPos = frame.Duration > TimeSpan.Zero ? frame.Position : (_currentMediaInfo?.Position ?? TimeSpan.Zero);
             _lyricClockAtUtc = now;
+            _lyricClockWasPlaying = playing;
+            _lyricClockRejectedSec = null;
         }
         else if (frame.Duration > TimeSpan.Zero)
         {
+            bool stateChanged = playing != _lyricClockWasPlaying;
             double expectedSec = _lyricClockPos.TotalSeconds +
-                (playing && _lyricClockAtUtc != DateTimeOffset.MinValue
+                (_lyricClockWasPlaying && playing && _lyricClockAtUtc != DateTimeOffset.MinValue
                     ? Math.Clamp((now - _lyricClockAtUtc).TotalSeconds, 0, 600)
                     : 0);
-            double delta = Math.Abs(frame.Position.TotalSeconds - expectedSec);
+            double frameSec = frame.Position.TotalSeconds;
+            double delta = Math.Abs(frameSec - expectedSec);
             bool isSeek = frame.State == ProgressState.Seeking;
-            // Ignore transient SMTC glitches (0s resets or sudden >3s jumps without seeking).
-            if (isSeek || (delta <= 3.0 && !(frame.Position < TimeSpan.FromSeconds(1) && _lyricClockPos > TimeSpan.FromSeconds(5))))
+            bool transientZero = frame.Position < TimeSpan.FromSeconds(1) && _lyricClockPos > TimeSpan.FromSeconds(5);
+            bool confirmedJump = _lyricClockRejectedSec.HasValue && Math.Abs(frameSec - _lyricClockRejectedSec.Value) <= 2.0;
+
+            if (isSeek || stateChanged || confirmedJump || (delta <= 3.0 && !transientZero))
             {
-                _lyricClockPos = frame.Position;
-                _lyricClockAtUtc = now;
+                if (!transientZero || isSeek)
+                {
+                    _lyricClockPos = frame.Position;
+                    _lyricClockAtUtc = now;
+                }
+                else if (!playing)
+                {
+                    _lyricClockAtUtc = now;
+                }
+                _lyricClockRejectedSec = null;
+            }
+            else if (!transientZero)
+            {
+                _lyricClockRejectedSec = frameSec;
             }
         }
+        else
+        {
+            // No progress frame: media-info position is the only clock.
+            _lyricClockPos = _currentMediaInfo?.Position ?? TimeSpan.Zero;
+            _lyricClockAtUtc = now;
+        }
+        _lyricClockWasPlaying = playing;
 
         TimeSpan position = _lyricClockPos;
         if (playing && _lyricClockAtUtc != DateTimeOffset.MinValue)
@@ -1115,11 +1282,111 @@ public partial class MainWindow
 
         if (_syncedTextSource == SyncedTextSource.SpotifyLyrics)
         {
-            position += TimeSpan.FromMilliseconds(700); // vocal anticipation lead-in
-            if (_lyricIntroOffset > TimeSpan.Zero)
+            position += TimeSpan.FromMilliseconds(GetLyricLeadInMs(_currentMediaInfo?.SourceAppId));
+            var anchors = _captionAnchors;
+            if (anchors != null && anchors.Count >= 2)
+            {
+                double mapped = MapCaptionPosition(position.TotalSeconds, anchors);
+                position = mapped > 0 ? TimeSpan.FromSeconds(mapped) : TimeSpan.Zero;
+            }
+            else if (string.Equals(_audioAlignTrackKey, _lyricsTrackKey, StringComparison.Ordinal) &&
+                     Math.Abs((_currentMediaInfo?.PlaybackRate ?? 1.0) - _audioAlignPlaybackRate) < 0.01)
+            {
+                double mapped = _audioAlignSpeed * position.TotalSeconds + _audioAlignIntercept;
+                position = mapped > 0 ? TimeSpan.FromSeconds(mapped) : TimeSpan.Zero;
+            }
+            else if (_lyricIntroOffset > TimeSpan.Zero)
+            {
                 position = position > _lyricIntroOffset ? position - _lyricIntroOffset : TimeSpan.Zero;
+            }
         }
         return (position, playing);
+    }
+
+    private int GetLyricLeadInMs(string? sourceAppId)
+    {
+        if (!string.IsNullOrWhiteSpace(sourceAppId)
+            && _settings.LyricsAppLeadInMs != null
+            && _settings.LyricsAppLeadInMs.TryGetValue(sourceAppId, out int customMs))
+        {
+            return Math.Clamp(customMs, -5000, 5000);
+        }
+
+        if (!string.IsNullOrWhiteSpace(sourceAppId))
+        {
+            string app = sourceAppId.ToLowerInvariant();
+            if (app.Contains("chrome", StringComparison.Ordinal)
+                || app.Contains("msedge", StringComparison.Ordinal)
+                || app.Contains("firefox", StringComparison.Ordinal)
+                || app.Contains("arc", StringComparison.Ordinal)
+                || app.Contains("brave", StringComparison.Ordinal)
+                || app.Contains("opera", StringComparison.Ordinal))
+            {
+                return 550;
+            }
+        }
+        return 700;
+    }
+
+    private void SampleSilentIntroPeak(double posSec, bool playing)
+    {
+        if (!string.Equals(_introDetectTrackKey, _lyricsTrackKey, StringComparison.Ordinal))
+        {
+            _introDetectTrackKey = _lyricsTrackKey;
+            _introDetectArmed = !string.IsNullOrEmpty(_lyricsTrackKey) && posSec < 15.0;
+            _introSilentFrames = 0;
+            _introLoudFrames = 0;
+            _introFirstLoudSec = null;
+        }
+        if (!_introDetectArmed || !playing || _lyricIntroOffset > TimeSpan.Zero || _captionAnchors != null || posSec >= 150.0)
+            return;
+        DateTime now = DateTime.UtcNow;
+        if ((now - _introLastSampleUtc).TotalMilliseconds < 250)
+            return;
+        _introLastSampleUtc = now;
+
+        try
+        {
+            if (_introAudioMeter == null)
+            {
+                var enumerator = (IMMDeviceEnumeratorLite)new MMDeviceEnumeratorCom();
+                enumerator.GetDefaultAudioEndpoint(0, 1, out var device);
+                var meterIid = new Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064");
+                device.Activate(ref meterIid, 23, IntPtr.Zero, out var meterObj);
+                _introAudioMeter = (IAudioMeterInformation)meterObj;
+            }
+            _introAudioMeter.GetPeakValue(out float peak);
+            if (peak < 0.015f)
+            {
+                _introSilentFrames++;
+                _introLoudFrames = 0;
+                _introFirstLoudSec = null;
+            }
+            else if (_introSilentFrames >= 4)
+            {
+                _introFirstLoudSec ??= posSec;
+                _introLoudFrames++;
+                if (_introLoudFrames >= 2)
+                {
+                    double detected = _introFirstLoudSec.Value;
+                    if (detected > 4.0)
+                    {
+                        _lyricIntroOffset = TimeSpan.FromSeconds(detected);
+                        LogLyricsDiag($"WASAPI-INTRO track=\"{_lyricsTrackKey}\" offset={detected:F2}s");
+                    }
+                    _introDetectArmed = false;
+                }
+            }
+            else
+            {
+                _introDetectArmed = false;
+            }
+        }
+        catch
+        {
+            _introAudioMeter = null;
+            _introDetectArmed = false;
+        }
     }
 
     private async Task FetchSponsorBlockIntroOffsetAsync(string videoId, int generation, string trackKey)
@@ -1140,41 +1407,271 @@ public partial class MainWindow
             }
             if (leadEnd > 0)
             {
-                _ = Dispatcher.BeginInvoke(() =>
+                await Dispatcher.InvokeAsync(() =>
                 {
                     if (generation == _lyricsFetchGeneration && trackKey == _lyricsTrackKey)
+                    {
                         _lyricIntroOffset = TimeSpan.FromSeconds(leadEnd);
+                        _captionAnchors = null;
+                    }
                 });
-                return;
             }
         }
         catch { }
 
-        // Fallback: align against YouTube captions when SponsorBlock has no segment.
+        // Always try captions after SponsorBlock: their line anchors also fix
+        // mid-song pauses and drift, and override the fixed intro shift when they match.
+        // Lyrics may still be loading here, so wait briefly for the first line.
         try
         {
             var subs = await _youtubeSubtitleService.FetchSubtitlesAsync(videoId).ConfigureAwait(false);
             if (subs == null || subs.Count == 0) return;
-            await Dispatcher.InvokeAsync(() =>
+
+            for (int attempt = 0; attempt < 100; attempt++)
             {
-                if (generation != _lyricsFetchGeneration || trackKey != _lyricsTrackKey ||
-                    _currentLyrics == null || _currentLyrics.Count == 0) return;
-                double firstLrcSec = _currentLyrics[0].Time.TotalSeconds;
-                foreach (var cap in subs)
+                bool done = await Dispatcher.InvokeAsync(() =>
                 {
-                    string t = cap.Text?.Trim() ?? "";
-                    if (string.IsNullOrEmpty(t) || (t.StartsWith('[') && t.EndsWith(']'))) continue;
-                    double diff = cap.Time.TotalSeconds - firstLrcSec;
-                    if (diff >= 2.0 && diff <= 90.0)
-                    {
-                        _lyricIntroOffset = TimeSpan.FromSeconds(diff);
-                        LogLyricsDiag($"AUTO-INTRO videoId={videoId} offset={diff:F2}s");
-                    }
-                    break;
-                }
-            });
+                    if (generation != _lyricsFetchGeneration || trackKey != _lyricsTrackKey)
+                        return true;
+                    if (_currentLyrics == null || _currentLyrics.Count == 0)
+                        return false;
+                    var anchors = ComputeCaptionAnchors(_currentLyrics, subs);
+                    if (anchors == null || anchors.Count < 2)
+                        return true;
+                    ApplyCaptionAlignment(anchors, videoId);
+                    return true;
+                });
+                if (done) return;
+                await Task.Delay(100).ConfigureAwait(false);
+            }
         }
         catch { }
+    }
+
+    private static string[] NormalizeLyricWords(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var sb = new System.Text.StringBuilder(text.Length);
+        bool pendingSpace = false;
+        foreach (char ch in text)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                if (pendingSpace && sb.Length > 0) sb.Append(' ');
+                pendingSpace = false;
+                sb.Append(char.ToLowerInvariant(ch));
+            }
+            else
+            {
+                pendingSpace = true;
+            }
+        }
+        return sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    // Aligns provider lyrics to a video that has a non-music intro. It only
+    // trusts a shift when several lyric lines start at matching caption lines.
+    private static double ComputeCaptionIntroOffset(
+        IReadOnlyList<LyricLine> lyrics,
+        IReadOnlyList<LyricLine> captions)
+    {
+        if (lyrics.Count == 0 || captions.Count == 0) return 0;
+        var captionRows = new List<(string[] Words, double Time)>(captions.Count);
+        for (int i = 0; i < captions.Count; i++)
+        {
+            string t = captions[i].Text?.Trim() ?? "";
+            if (string.IsNullOrEmpty(t) || (t.StartsWith('[') && t.EndsWith(']'))) continue;
+            string[] words = NormalizeLyricWords(t);
+            if (words.Length > 0) captionRows.Add((words, captions[i].Time.TotalSeconds));
+        }
+        if (captionRows.Count == 0) return 0;
+
+        var diffs = new List<double>();
+        int captionIndex = 0;
+        int checkedLines = 0;
+        for (int i = 0; i < lyrics.Count && checkedLines < 24; i++)
+        {
+            string[] lyricWords = NormalizeLyricWords(lyrics[i].Text);
+            if (lyricWords.Length < 2) continue;
+            checkedLines++;
+            int needed = Math.Min(3, lyricWords.Length);
+            int searchEnd = Math.Min(captionRows.Count, captionIndex + 24);
+            for (int c = captionIndex; c < searchEnd; c++)
+            {
+                string[] capWords = captionRows[c].Words;
+                if (capWords.Length < needed) continue;
+                bool matches = true;
+                for (int k = 0; k < needed; k++)
+                {
+                    if (!string.Equals(lyricWords[k], capWords[k], StringComparison.Ordinal))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (!matches) continue;
+                double diff = captionRows[c].Time - lyrics[i].Time.TotalSeconds;
+                if (diff >= -90.0 && diff <= 90.0) diffs.Add(diff);
+                captionIndex = c + 1;
+                break;
+            }
+        }
+        if (diffs.Count < 2) return 0;
+        diffs.Sort();
+        double median = diffs[diffs.Count / 2];
+        if (median < 2.0 || median > 90.0) return 0;
+        int consistent = 0;
+        foreach (double diff in diffs)
+            if (Math.Abs(diff - median) <= 2.0) consistent++;
+        return consistent >= 2 ? median : 0;
+    }
+
+    private static double MedianCaptionShift(IReadOnlyList<(double LyricSec, double CaptionSec, double Shift)> run)
+    {
+        var shifts = new double[run.Count];
+        for (int i = 0; i < run.Count; i++) shifts[i] = run[i].Shift;
+        Array.Sort(shifts);
+        return shifts[shifts.Length / 2];
+    }
+
+    // Matches lyric lines to video captions in order. Instead of one fixed intro
+    // shift, keeps every line whose neighbours agree on the same shift, so a
+    // pause or cut later in a music video is corrected at the line where it happens.
+    private static List<(double LyricSec, double CaptionSec)>? ComputeCaptionAnchors(
+        IReadOnlyList<LyricLine> lyrics,
+        IReadOnlyList<LyricLine> captions)
+    {
+        if (lyrics.Count == 0 || captions.Count == 0) return null;
+        var captionRows = new List<(string[] Words, double Time)>(captions.Count);
+        for (int i = 0; i < captions.Count; i++)
+        {
+            string t = captions[i].Text?.Trim() ?? "";
+            if (string.IsNullOrEmpty(t) || (t.StartsWith('[') && t.EndsWith(']'))) continue;
+            string[] words = NormalizeLyricWords(t);
+            if (words.Length > 0) captionRows.Add((words, captions[i].Time.TotalSeconds));
+        }
+        if (captionRows.Count == 0) return null;
+
+        var matches = new List<(double LyricSec, double CaptionSec, double Shift)>();
+        int captionIndex = 0;
+        int checkedLines = 0;
+        for (int i = 0; i < lyrics.Count && checkedLines < 64; i++)
+        {
+            string[] lyricWords = NormalizeLyricWords(lyrics[i].Text);
+            if (lyricWords.Length < 2) continue;
+            checkedLines++;
+            int needed = Math.Min(3, lyricWords.Length);
+            int searchEnd = Math.Min(captionRows.Count, captionIndex + 40);
+            for (int c = captionIndex; c < searchEnd; c++)
+            {
+                string[] capWords = captionRows[c].Words;
+                if (capWords.Length < needed) continue;
+                bool matchesLine = true;
+                for (int k = 0; k < needed; k++)
+                {
+                    if (!string.Equals(lyricWords[k], capWords[k], StringComparison.Ordinal))
+                    {
+                        matchesLine = false;
+                        break;
+                    }
+                }
+                if (!matchesLine) continue;
+                double lyricSec = lyrics[i].Time.TotalSeconds;
+                double captionSec = captionRows[c].Time;
+                double shift = captionSec - lyricSec;
+                if (shift >= -90.0 && shift <= 90.0)
+                    matches.Add((lyricSec, captionSec, shift));
+                captionIndex = c + 1;
+                break;
+            }
+        }
+        if (matches.Count < 2) return null;
+
+        var runs = new List<List<(double LyricSec, double CaptionSec, double Shift)>>();
+        foreach (var m in matches)
+        {
+            if (runs.Count > 0)
+            {
+                var run = runs[^1];
+                if (Math.Abs(m.Shift - MedianCaptionShift(run)) <= 1.5)
+                {
+                    run.Add(m);
+                    continue;
+                }
+            }
+            runs.Add(new List<(double LyricSec, double CaptionSec, double Shift)> { m });
+        }
+
+        var anchors = new List<(double LyricSec, double CaptionSec)>();
+        double lastShift = 0;
+        bool haveShift = false;
+        double lastLyricSec = -1;
+        double lastCaptionSec = -1;
+        foreach (var run in runs)
+        {
+            if (run.Count < 2) continue;
+            double shift = MedianCaptionShift(run);
+            if (!haveShift)
+            {
+                if (Math.Abs(shift) < 0.4 || Math.Abs(shift) > 90.0) continue;
+            }
+            else
+            {
+                if (Math.Abs(shift) > 90.0) continue;
+                // A sudden jump needs more agreement than a gradual drift.
+                if (Math.Abs(shift - lastShift) > 2.5 && run.Count < 3) continue;
+            }
+            foreach (var m in run)
+            {
+                if (m.LyricSec <= lastLyricSec || m.CaptionSec <= lastCaptionSec) continue;
+                anchors.Add((m.LyricSec, m.CaptionSec));
+                lastLyricSec = m.LyricSec;
+                lastCaptionSec = m.CaptionSec;
+            }
+            lastShift = shift;
+            haveShift = true;
+        }
+        return anchors.Count >= 2 ? anchors : null;
+    }
+
+    private void ApplyCaptionAlignment(List<(double LyricSec, double CaptionSec)> anchors, string videoId)
+    {
+        _captionAnchors = anchors;
+        double firstShift = anchors[0].CaptionSec - anchors[0].LyricSec;
+        _lyricIntroOffset = firstShift > 0 ? TimeSpan.FromSeconds(firstShift) : TimeSpan.Zero;
+        double lastShift = anchors[^1].CaptionSec - anchors[^1].LyricSec;
+        LogLyricsDiag($"AUTO-ALIGN videoId={videoId} anchors={anchors.Count} first={firstShift:F2}s last={lastShift:F2}s");
+    }
+
+    // Maps video playback time onto the lyric source's timeline. Shifts are
+    // interpolated between anchors so gradual speed drift is also followed.
+    private static double MapCaptionPosition(
+        double positionSec,
+        IReadOnlyList<(double LyricSec, double CaptionSec)> anchors)
+    {
+        if (anchors.Count == 0) return positionSec;
+        static double ShiftAt(IReadOnlyList<(double LyricSec, double CaptionSec)> a, int index) =>
+            a[index].CaptionSec - a[index].LyricSec;
+        if (positionSec <= anchors[0].CaptionSec)
+            return positionSec - ShiftAt(anchors, 0);
+        for (int i = 1; i < anchors.Count; i++)
+        {
+            if (positionSec <= anchors[i].CaptionSec)
+            {
+                double c0 = anchors[i - 1].CaptionSec;
+                double c1 = anchors[i].CaptionSec;
+                double s0 = ShiftAt(anchors, i - 1);
+                double s1 = ShiftAt(anchors, i);
+                double shift = s0;
+                if (c1 > c0)
+                {
+                    double t = Math.Clamp((positionSec - c0) / (c1 - c0), 0, 1);
+                    shift = s0 + ((s1 - s0) * t);
+                }
+                return positionSec - shift;
+            }
+        }
+        return positionSec - ShiftAt(anchors, anchors.Count - 1);
     }
 
     private ReadOnlySpan<long> EnsureLyricTimelineTicks()
@@ -1206,7 +1703,8 @@ public partial class MainWindow
             return;
 
         var playback = GetLyricsPlayback();
-        TimeSpan position = playback.Position;
+        TimeSpan position = GetDelayedLyricsPosition(playback.Position);
+        SampleSilentIntroPeak(position.TotalSeconds, playback.Playing);
         ReadOnlySpan<long> timestamps = EnsureLyricTimelineTicks();
         bool currentHasWords = _currentLyricIndex >= 0 &&
             _currentLyricIndex < _currentLyrics.Count &&
@@ -1215,10 +1713,9 @@ public partial class MainWindow
         int newIndex = eval.ActiveIndex;
 
         if (!playback.Playing)
-        {
             SetCompactLyricLine(null);
-        }
-        else if (newIndex != _currentLyricIndex && newIndex >= 0)
+
+        if (newIndex != _currentLyricIndex && newIndex >= 0)
         {
             bool fromPlaceholder = _currentLyricIndex < 0 ||
                 (LyricsPlaceholderPanel != null && LyricsPlaceholderPanel.Visibility == Visibility.Visible && LyricsPlaceholderPanel.Opacity > 0.05);
@@ -1229,7 +1726,7 @@ public partial class MainWindow
             _currentLyricIndex = newIndex;
             string lineText = _currentLyrics[newIndex].Text;
             LogLyricsDiag($"LINE track=\"{_lyricsTrackKey}\" prov=\"{_lyricsProvider}\" pos={position.TotalSeconds:F2}s lineAt={_currentLyrics[newIndex].Time.TotalSeconds:F2}s intro={_lyricIntroOffset.TotalSeconds:F2}s text=\"{lineText}\"");
-            SetCompactLyricLine(lineText);
+            SetCompactLyricLine(playback.Playing ? lineText : null);
             AnimateLyricLine(lineText, transitionFromSearch: false, transitionFromPlaceholder: fromPlaceholder);
             if (_currentLyrics[newIndex].Words is { Length: > 0 } && !currentHasWords)
             {
@@ -1743,6 +2240,8 @@ public partial class MainWindow
         SetCompactLyricLine(null);
         _subtitleRequestKey = null;
         _lyricIntroOffset = TimeSpan.Zero;
+        _captionAnchors = null;
+        ResetAudioAlignment();
         _sponsorBlockVideoId = null;
         _resolvedSubtitleTrackIdentity = "";
         _lastKnownYouTubeVideoId = "";

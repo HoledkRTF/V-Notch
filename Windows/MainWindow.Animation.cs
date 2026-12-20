@@ -1070,6 +1070,7 @@ public partial class MainWindow
 
         CollapsedContent.Visibility = Visibility.Collapsed;
         MusicCompactContent.Visibility = Visibility.Collapsed;
+        ApplyFullscreenPresentation();
     }
 
     private void PrepareMediaForExpansion(NotchView effectiveTarget, NotchView fromView, bool switchingExpandedViews)
@@ -1194,6 +1195,7 @@ public partial class MainWindow
         }
         int generation = (int)transitionId;
         _isAnimating = true;
+        _overlayWindow?.SetClickThrough(false);
 
         var effectiveTarget = targetView ?? VNotch.Models.NotchView.Media;
         bool switchingExpandedViews = fromView != VNotch.Models.NotchView.Compact;
@@ -1936,6 +1938,7 @@ public partial class MainWindow
 
         FinalizeCompactModeAfterCollapse(contentToShow, suppressCompactThumbnailMotion, deferCompactThumbnailReveal);
         FinalizeCompactThumbnailAndVisualizerAfterCollapse(suppressCompactThumbnailMotion, deferCompactThumbnailReveal);
+        ApplyFullscreenPresentation();
 
         if (_settings.StayBehindWindows && _isDesktopEdgePromoted && !IsDesktopNotchInteractionActive())
         {

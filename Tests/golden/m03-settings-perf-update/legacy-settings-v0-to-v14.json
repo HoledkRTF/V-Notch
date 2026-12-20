@@ -23,7 +23,7 @@
         "DynamicIslandWidth": 260,
         "DynamicIslandHeight": 40,
         "EnableBlurEffects": true,
-        "AnimationFps": 550,
+        "AnimationFps": 240,
         "ReopenLastViewOnExpand": false,
         "EnableWeather": false,
         "ManualCity": "",
@@ -95,7 +95,7 @@
         "Migrated": true,
         "DynamicIslandWidth": 240,
         "EnableBlurEffects": true,
-        "AnimationFps": 550
+        "AnimationFps": 240
       }
     },
     {

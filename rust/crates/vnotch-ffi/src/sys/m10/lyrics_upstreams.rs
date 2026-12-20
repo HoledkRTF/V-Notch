@@ -284,7 +284,76 @@ async fn fetch_binilyrics(client: &Client, req: &LyricsFetchRequestJson) -> Prov
     let Some(bytes) = maybe else {
         return ProviderOutcome::Miss;
     };
-    resolve_structured_or_redirect(client, "BiniLyrics", &bytes, Some(lookup_meta(req))).await
+    let root = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    if let Some(results) = root
+        .as_ref()
+        .and_then(|v| v.get("results"))
+        .and_then(serde_json::Value::as_array)
+    {
+        let Some(target) = choose_binilyrics_url(results, lookup_meta(req)) else {
+            return ProviderOutcome::Miss;
+        };
+        let Ok(target_url) = Url::parse(&target) else {
+            return ProviderOutcome::Miss;
+        };
+        let Ok(Some(ttml)) = get_https_bytes(client, target_url, None, TIMEOUT_FAST).await else {
+            return ProviderOutcome::Cooldown;
+        };
+        return wrap_payload_outcome("BiniLyrics", parse_structured_lyrics_payload(&ttml));
+    }
+    resolve_structured_or_redirect(client, "BiniLyrics", &bytes, None).await
+}
+
+fn choose_binilyrics_url(
+    results: &[serde_json::Value],
+    meta: LyricsLookupMeta<'_>,
+) -> Option<String> {
+    let mut best: Option<(i32, i64, String)> = None;
+    for item in results {
+        if !lyrics_candidate_matches(item, meta) {
+            continue;
+        }
+        let timing = item
+            .get("timing_type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let tier = if timing.eq_ignore_ascii_case("word") || timing.eq_ignore_ascii_case("syllable") {
+            2
+        } else if timing.eq_ignore_ascii_case("line") {
+            1
+        } else {
+            continue;
+        };
+        let Some(url) = item
+            .get("lyricsUrl")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://"))
+        else {
+            continue;
+        };
+        let cand_secs = item
+            .get("duration")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_precision_loss,
+            reason = "Duration diff in seconds fits in f64/i64"
+        )]
+        let diff = if meta.duration_secs > 0 && cand_secs > 0.0 {
+            (cand_secs - (meta.duration_secs as f64)).abs() as i64
+        } else {
+            0
+        };
+        let better = best.as_ref().is_none_or(|(best_tier, best_diff, _)| {
+            tier > *best_tier || (tier == *best_tier && diff < *best_diff)
+        });
+        if better {
+            best = Some((tier, diff, url.to_owned()));
+        }
+    }
+    best.map(|(_, _, url)| url)
 }
 
 async fn fetch_betterlyrics(
@@ -311,9 +380,21 @@ async fn fetch_betterlyrics(
     let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
         return ProviderOutcome::Cooldown;
     };
-    maybe.map_or(ProviderOutcome::Miss, |b| {
-        wrap_matched_payload(name, &b, ctx.meta())
-    })
+    let Some(b) = maybe else {
+        return ProviderOutcome::Miss;
+    };
+    match parse_structured_lyrics_payload(&b) {
+        ProviderPayloadResult::RedirectUrl(next) => {
+            let Ok(next_url) = Url::parse(&next) else {
+                return ProviderOutcome::Miss;
+            };
+            let Ok(Some(ttml)) = get_https_bytes(client, next_url, None, TIMEOUT_FAST).await else {
+                return ProviderOutcome::Miss;
+            };
+            wrap_payload_outcome(name, parse_structured_lyrics_payload(&ttml))
+        }
+        other => wrap_payload_outcome(name, other),
+    }
 }
 
 async fn fetch_qobuzify(client: &Client, ctx: &SharedLookupContext) -> ProviderOutcome {
@@ -1111,9 +1192,8 @@ fn catalog_query(req: &LyricsFetchRequestJson) -> CatalogQuery<'_> {
 mod tests {
     use super::*;
 
-    const DIRECT_TEST_PROVIDERS: [&str; 8] = [
+    const DIRECT_TEST_PROVIDERS: [&str; 7] = [
         "BiniLyrics",
-        "BetterLyrics",
         "BetterLyrics Portato",
         "Qobuzify",
         "PaxSenix: Spotify",
@@ -1153,6 +1233,59 @@ mod tests {
                 ProviderOutcome::Hit(_)
             ));
         }
+    }
+
+    #[test]
+    fn betterlyrics_ttml_only_response_is_accepted() {
+        let payload = serde_json::json!({
+            "ttml": "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div>\
+                <p begin=\"00:01.500\" end=\"00:04.000\">\
+                <span begin=\"00:01.500\" end=\"00:02.500\">Hello </span>\
+                <span begin=\"00:02.500\" end=\"00:04.000\">world</span>\
+                </p></div></body></tt>"
+        });
+        let bytes = serde_json::to_vec(&payload).unwrap();
+        let out = wrap_payload_outcome(
+            "BetterLyrics",
+            parse_structured_lyrics_payload(&bytes),
+        );
+        assert!(matches!(out, ProviderOutcome::Hit(hit)
+            if hit.tier >= LyricsSyncTier::Word && hit.entry.lyrics.text == "Hello world"));
+    }
+
+    #[test]
+    fn binilyrics_selects_word_timed_matching_result_and_handles_collaborators() {
+        let meta = LyricsLookupMeta {
+            title: "Raindance",
+            artist: "Dave",
+            duration_secs: 220,
+        };
+        let results = vec![
+            serde_json::json!({
+                "track_name": "Raindance (Mixed)", "artist_name": "Dave, Tems",
+                "duration": 173, "timing_type": "word",
+                "lyricsUrl": "https://lrc.red/s/WRONGDURATION.ttml"
+            }),
+            serde_json::json!({
+                "track_name": "Raindance", "artist_name": "Other Artist",
+                "duration": 220, "timing_type": "word",
+                "lyricsUrl": "https://lrc.red/s/WRONGARTIST.ttml"
+            }),
+            serde_json::json!({
+                "track_name": "Raindance", "artist_name": "Dave, Tems",
+                "duration": 220, "timing_type": "line",
+                "lyricsUrl": "https://lrc.red/s/LINE.ttml"
+            }),
+            serde_json::json!({
+                "track_name": "Raindance", "artist_name": "Dave, Tems",
+                "duration": 220, "timing_type": "word",
+                "lyricsUrl": "https://lrc.red/s/WORD.ttml"
+            }),
+        ];
+        assert_eq!(
+            choose_binilyrics_url(&results, meta).as_deref(),
+            Some("https://lrc.red/s/WORD.ttml")
+        );
     }
 
     #[test]

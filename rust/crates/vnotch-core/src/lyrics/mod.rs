@@ -1,5 +1,6 @@
 //! Pure safe synced/word-timed lyrics parsing, normalization, brightness, and caching (`M10`).
 
+pub mod audio_align;
 pub mod brightness;
 pub mod cache;
 pub mod krc;
@@ -10,6 +11,9 @@ pub mod provider_formats;
 pub mod provider_scrapers;
 pub mod timeline;
 
+pub use audio_align::{
+    AlignmentMatch, BandFeatures, align_audio_features, extract_band_features, resample_mono,
+};
 pub use brightness::apply_brightness_bgra;
 pub use cache::BoundedLruCache;
 pub use krc::{decode_krc_payload, decode_krc_to_utf8};

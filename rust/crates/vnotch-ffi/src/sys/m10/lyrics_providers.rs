@@ -110,7 +110,7 @@ pub struct LyricsSessionHost {
     cooldowns: Mutex<HashMap<u8, Instant>>,
     subtitle_cfg: Mutex<SubtitleConfigJson>,
     mxm_token: tokio::sync::Mutex<(String, Option<Instant>)>,
-    queue: Arc<EventQueue<MediaEvent>>,
+    pub(crate) queue: Arc<EventQueue<MediaEvent>>,
 }
 
 impl LyricsSessionHost {
@@ -180,6 +180,20 @@ impl LyricsSessionHost {
         }
         flight.insert(key.clone(), vec![job_id]);
         false
+    }
+
+    /// Returns the media event queue for this session host.
+    #[must_use]
+    pub(crate) fn queue(&self) -> &Arc<EventQueue<MediaEvent>> {
+        &self.queue
+    }
+
+    /// Schedules an asynchronous audio alignment against a studio reference track.
+    ///
+    /// # Errors
+    /// Returns [`VnCoreError::InvalidArg`] if `req_json` is invalid or required fields are empty.
+    pub fn fetch_audio_align_async(self: &Arc<Self>, req_json: &[u8]) -> Result<u64, VnCoreError> {
+        super::audio_align::start_audio_align_async(self, req_json)
     }
 
     /// Schedules an asynchronous `YouTube` subtitle fetch with single-flight coalescing.

@@ -81,7 +81,7 @@ public sealed class SettingsService : ISettingsService, IAsyncDisposable, IDispo
             foreach (string warning in resp.Warnings)
             {
                 RuntimeLog.Warn(nameof(SettingsService), warning);
-                if (warning.Contains("encrypt", StringComparison.OrdinalIgnoreCase) ||
+                if (warning.Contains("crypt", StringComparison.OrdinalIgnoreCase) ||
                     warning.Contains("dpapi", StringComparison.OrdinalIgnoreCase) ||
                     warning.Contains("protect", StringComparison.OrdinalIgnoreCase))
                 {

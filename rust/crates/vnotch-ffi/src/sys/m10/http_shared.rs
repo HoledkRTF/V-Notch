@@ -65,6 +65,29 @@ pub enum MediaEvent {
         /// Parsed subtitle cues when available.
         lyrics: Option<ParsedLyrics>,
     },
+    /// Async audio alignment against a studio reference completed.
+    AudioAlignCompleted {
+        /// Job ID returned by `vn_lyrics_audio_align_async`.
+        job_id: u64,
+        /// `YouTube` video ID of the music video.
+        video_id: String,
+        /// Track identity key used by the UI.
+        track_key: String,
+        /// Whether a confident alignment was found.
+        ok: bool,
+        /// Reference seconds per video playback second.
+        speed: f64,
+        /// Studio time at video position zero (`shift - speed * playback_position`).
+        intercept: f64,
+        /// Studio time at the start of capture, in seconds.
+        shift_sec: f64,
+        /// Mean correlation across matched windows.
+        confidence: f32,
+        /// Video playback position when capture began, in seconds.
+        playback_position_sec: f64,
+        /// Failure reason when `ok` is false.
+        reason: String,
+    },
     /// Async Spotify Canvas lookup completed.
     CanvasCompleted {
         /// Job ID returned by `vn_spotify_canvas_fetch_async`.

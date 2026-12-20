@@ -882,7 +882,7 @@ pub fn clean_artist_span(artist: &str) -> &str {
 }
 
 pub(crate) fn has_edition_mismatch(target_raw: &str, cand_raw: &str) -> bool {
-    const ASCII_KW: [&str; 13] = [
+    const ASCII_KW: [&str; 20] = [
         "live",
         "remix",
         "cover",
@@ -896,6 +896,13 @@ pub(crate) fn has_edition_mismatch(target_raw: &str, cand_raw: &str) -> bool {
         "reverb",
         "bootleg",
         "edit",
+        "extended",
+        "spanish",
+        "english",
+        "japanese",
+        "korean",
+        "french",
+        "portuguese",
     ];
     const CJK_KW: [&str; 7] = ["伴奏", "翻唱", "现场", "純音樂", "纯音乐", "DJ版", "慢摇"];
     for kw in ASCII_KW {

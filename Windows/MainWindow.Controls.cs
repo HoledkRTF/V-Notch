@@ -1131,6 +1131,7 @@ public partial class MainWindow
                     VolumeIndicatorContentTranslate.BeginAnimation(TranslateTransform.YProperty, null);
                     VolumeIndicatorContentTranslate.Y = 0;
                 }
+                ApplyFullscreenPresentation();
             }
         };
         VolumeIndicatorContainer.BeginAnimation(OpacityProperty, fadeOut);

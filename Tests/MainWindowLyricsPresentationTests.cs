@@ -82,7 +82,7 @@ public sealed class MainWindowLyricsPresentationTests
     });
 
     [Fact]
-    public void CollapsedTrackUpdatesDoNotQueueBlurInferenceLyricsOrSubtitles() => SharedStaTestRunner.Run(() =>
+    public void CollapsedTrackUpdatesDoNotQueueBlurInferenceAndFetchSyncedTextForCompactLyrics() => SharedStaTestRunner.Run(() =>
     {
         using var fixture = CreateFixture();
         var window = fixture.Window;
@@ -105,8 +105,8 @@ public sealed class MainWindowLyricsPresentationTests
         Assert.Null(Field<object?>(window, "_pendingBlurRequest"));
         Assert.False(Field<bool>(window, "_isBlurWorkerRunning"));
         Assert.Equal(0, Field<int>(window, "_blurTaskVersion"));
-        Assert.Equal("", Field<string>(window, "_lyricsTrackKey"));
-        Assert.Null(Field<string?>(window, "_subtitleRequestKey"));
+        Assert.Equal("yt:dQw4w9WgXcQ", Field<string>(window, "_lyricsTrackKey"));
+        Assert.Equal("yt:dQw4w9WgXcQ", Field<string?>(window, "_subtitleRequestKey"));
         Assert.False((bool)typeof(MainWindow).GetProperty("IsSpotifyCanvasSurfaceVisible", Private)!.GetValue(window)!);
     });
 
@@ -292,7 +292,7 @@ public sealed class MainWindowLyricsPresentationTests
             Assert.Contains("Test provider", window.LyricsPlaceholderProvider.Text);
             Assert.Equal(Visibility.Collapsed, window.LyricsSearchPanel.Visibility);
 
-            foreach (var (seconds, expected) in new[] { (5, "First line"), (11, "Second line"), (25, "Third line\ncontinued"), (7, "First line") })
+            foreach (var (seconds, expected) in new[] { (5.4, "First line"), (11, "Second line"), (25, "Third line\ncontinued"), (7, "First line") })
             {
                 media.Position = TimeSpan.FromSeconds(seconds);
                 Invoke(window, "UpdateLyricsDisplay");
@@ -479,6 +479,192 @@ public sealed class MainWindowLyricsPresentationTests
             Math.Abs(window.ExpandedContent.ActualWidth - 312) < 0.5 &&
             window.LyricsBlurBackground.Visibility == Visibility.Collapsed,
             "no-widget lyrics hide shrink", ct);
+    });
+
+    [Fact]
+    public void FullscreenCompactLyricsLiftShrinkAndRestorePillHeight() => SharedStaTestRunner.Run(() =>
+    {
+        using var fixture = CreateFixture();
+        var window = fixture.Window;
+        var settings = Field<NotchSettings>(window, "_settings");
+        var shellState = Field<NotchShellState>(window, "_shellState");
+        settings.ShrinkOnFullscreen = true;
+        settings.EnableDynamicIslandMode = false;
+        settings.Width = 230;
+        settings.Height = 34;
+        settings.CornerRadius = 8;
+        var fullscreen = Field<VNotch.Controllers.FullscreenAutoHideController>(window, "_fullscreenController");
+        typeof(VNotch.Controllers.FullscreenAutoHideController)
+            .GetField("_isFullscreenAppActive", Private)!.SetValue(fullscreen, true);
+        Set(window, "_currentMediaInfo", new MediaInfo { IsPlaying = true, IsAnyMediaPlaying = true, CurrentTrack = "Song", CurrentArtist = "Artist" });
+        Set(window, "_isMusicCompactMode", true);
+        Set(window, "_hasCompactLyricLine", false);
+
+        Invoke(window, "ApplyFullscreenPresentation");
+        Assert.True(Field<bool>(window, "_fullscreenShrinkApplied"));
+        Assert.Equal(110, shellState.CollapsedWidth);
+        Assert.Equal(12, shellState.CollapsedHeight);
+
+        Invoke(window, "SetCompactLyricLine", "This is the current lyric line");
+        Assert.True(Field<bool>(window, "_hasCompactLyricLine"));
+        Assert.False(Field<bool>(window, "_fullscreenShrinkApplied"));
+        Assert.Equal(380, shellState.CollapsedWidth);
+        Assert.Equal(34, shellState.CollapsedHeight);
+        Assert.Equal(settings.CornerRadius, shellState.CornerRadiusCollapsed);
+        Assert.Equal(Visibility.Visible, window.MusicCompactContent.Visibility);
+        Assert.Equal("This is the current lyric line", window.CompactLyricText.Text);
+
+        Invoke(window, "SetCompactLyricLine", (object?)null);
+        Assert.False(Field<bool>(window, "_hasCompactLyricLine"));
+        Assert.True(Field<bool>(window, "_fullscreenShrinkApplied"));
+        Assert.Equal(110, shellState.CollapsedWidth);
+        Assert.Equal(12, shellState.CollapsedHeight);
+        Assert.Equal(Visibility.Collapsed, window.MusicCompactContent.Visibility);
+    });
+
+    [Fact]
+    public void CaptionIntroOffsetUsesSeveralMatchingLines() => SharedStaTestRunner.Run(() =>
+    {
+        var lyrics = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(0.559), "I like the way you kiss me"),
+            new(TimeSpan.FromSeconds(3.77), "I like the way you, uh"),
+            new(TimeSpan.FromSeconds(6.92), "I like the way you kiss me, I can tell you miss me"),
+            new(TimeSpan.FromSeconds(10.24), "I can tell it hits, hits, hits, hits")
+        };
+        var captions = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(6.84), "I like the way you kiss me."),
+            new(TimeSpan.FromSeconds(9.8), "I like the way uh"),
+            new(TimeSpan.FromSeconds(13.04), "I like the way you kiss me. I can tell")
+        };
+        var method = typeof(MainWindow).GetMethod("ComputeCaptionIntroOffset", BindingFlags.Static | Private)!;
+        double offset = (double)method.Invoke(null, [lyrics, captions])!;
+        Assert.Equal(6.12, offset, 2);
+    });
+
+    [Fact]
+    public void CaptionIntroOffsetIgnoresCaptionsThatMissTheOpeningLyrics() => SharedStaTestRunner.Run(() =>
+    {
+        var lyrics = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(0.62), "Bye-bye, boy, bye"),
+            new(TimeSpan.FromSeconds(15.19), "It's over, it's over, oh yeah"),
+            new(TimeSpan.FromSeconds(17.97), "This ain't the first time I've been hostage")
+        };
+        var captions = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(15.44), "all all I am this ain't the first time"),
+            new(TimeSpan.FromSeconds(19.2), "I've been hostage to these days")
+        };
+        var method = typeof(MainWindow).GetMethod("ComputeCaptionIntroOffset", BindingFlags.Static | Private)!;
+        Assert.Equal(0.0, (double)method.Invoke(null, [lyrics, captions])!);
+    });
+
+    [Fact]
+    public void CaptionAnchorsCorrectAnIntroAndALaterCut()
+    {
+        var lyrics = new List<LyricLine>();
+        var captions = new List<LyricLine>();
+        string[] lines =
+        [
+            "I like the way you kiss me",
+            "I like the way you hold me",
+            "I like the way you move now",
+            "I can tell you miss me",
+            "I can tell it hits me",
+            "I can tell it hurts now"
+        ];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            double lyricSec = 1 + (i * 4);
+            lyrics.Add(new LyricLine(TimeSpan.FromSeconds(lyricSec), lines[i]));
+            double captionSec = lyricSec + (i < 3 ? 6.0 : 10.0);
+            captions.Add(new LyricLine(TimeSpan.FromSeconds(captionSec), lines[i]));
+        }
+        var method = typeof(MainWindow).GetMethod("ComputeCaptionAnchors", BindingFlags.Static | Private)!;
+        var anchors = (List<(double LyricSec, double CaptionSec)>)method.Invoke(null, [lyrics, captions])!;
+        Assert.Equal(6, anchors.Count);
+
+        var map = typeof(MainWindow).GetMethod("MapCaptionPosition", BindingFlags.Static | Private)!;
+        Assert.Equal(5.0, (double)map.Invoke(null, [11.0, anchors])!, 3);
+        Assert.Equal(14.0, (double)map.Invoke(null, [24.0, anchors])!, 3);
+    }
+
+    [Fact]
+    public void CaptionAnchorsAcceptASmallConsistentShift()
+    {
+        var lyrics = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(1), "one two three"),
+            new(TimeSpan.FromSeconds(5), "four five six")
+        };
+        var captions = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(1.73), "one two three"),
+            new(TimeSpan.FromSeconds(5.73), "four five six")
+        };
+        var method = typeof(MainWindow).GetMethod("ComputeCaptionAnchors", BindingFlags.Static | Private)!;
+        var anchors = (List<(double LyricSec, double CaptionSec)>)method.Invoke(null, [lyrics, captions])!;
+        Assert.Equal(2, anchors.Count);
+        Assert.Equal(0.73, anchors[0].CaptionSec - anchors[0].LyricSec, 2);
+    }
+
+    [Fact]
+    public void CaptionAnchorsRequireThreeLinesForASuddenJump()
+    {
+        var lyrics = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(1), "one two three"),
+            new(TimeSpan.FromSeconds(5), "four five six"),
+            new(TimeSpan.FromSeconds(9), "seven eight nine"),
+            new(TimeSpan.FromSeconds(13), "ten eleven twelve"),
+            new(TimeSpan.FromSeconds(17), "thirteen fourteen fifteen")
+        };
+        var captions = new List<LyricLine>
+        {
+            new(TimeSpan.FromSeconds(7), "one two three"),
+            new(TimeSpan.FromSeconds(11), "four five six"),
+            new(TimeSpan.FromSeconds(15), "seven eight nine"),
+            new(TimeSpan.FromSeconds(27), "ten eleven twelve"),
+            new(TimeSpan.FromSeconds(31), "thirteen fourteen fifteen")
+        };
+        var method = typeof(MainWindow).GetMethod("ComputeCaptionAnchors", BindingFlags.Static | Private)!;
+        var anchors = (List<(double LyricSec, double CaptionSec)>)method.Invoke(null, [lyrics, captions])!;
+        Assert.Equal(3, anchors.Count);
+        Assert.Contains(anchors, a => a.LyricSec == 1);
+        Assert.Contains(anchors, a => a.LyricSec == 9);
+        Assert.DoesNotContain(anchors, a => a.LyricSec >= 13);
+    }
+
+    [Fact]
+    public void AudioAlignmentMapsPlaybackTimeToStudioTimeline() => SharedStaTestRunner.Run(() =>
+    {
+        using var fixture = CreateFixture();
+        var window = fixture.Window;
+        var info = new MediaInfo
+        {
+            CurrentTrack = "Track",
+            CurrentArtist = "Artist",
+            MediaSource = "Spotify",
+            SourceAppId = "spotify.exe",
+            Position = TimeSpan.FromSeconds(100),
+            Duration = TimeSpan.FromMinutes(3),
+            IsPlaying = false,
+            PlaybackRate = 1.0
+        };
+        Set(window, "_currentMediaInfo", info);
+        Set(window, "_lyricsTrackKey", "Track|Artist");
+        var sourceType = typeof(MainWindow).GetNestedType("SyncedTextSource", BindingFlags.NonPublic)!;
+        Set(window, "_syncedTextSource", Enum.Parse(sourceType, "SpotifyLyrics"));
+        Set(window, "_audioAlignTrackKey", "Track|Artist");
+        Set(window, "_audioAlignSpeed", 1.004);
+        Set(window, "_audioAlignIntercept", -90.0);
+        Set(window, "_audioAlignPlaybackRate", 1.0);
+
+        var playback = ((TimeSpan Position, bool Playing))Invoke(window, "GetLyricsPlayback")!;
+        double expected = 1.004 * (100.0 + 0.7) - 90.0;
+        Assert.Equal(expected, playback.Position.TotalSeconds, 2);
     });
 
     private static GreetingAcceptanceTests.MainWindowFixture CreateFixture() => new("en", greeting: false,

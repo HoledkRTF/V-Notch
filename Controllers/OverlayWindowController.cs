@@ -84,6 +84,16 @@ public sealed class OverlayWindowController : IDisposable
         if (enabled) _window.Activate();
     }
 
+    public void SetClickThrough(bool enabled)
+    {
+        const int WS_EX_TRANSPARENT = 0x00000020;
+        if (_state.Hwnd == IntPtr.Zero) return;
+        var exStyle = GetWindowLong(_state.Hwnd, GWL_EXSTYLE);
+        int desired = enabled ? (exStyle | WS_EX_TRANSPARENT) : (exStyle & ~WS_EX_TRANSPARENT);
+        if (desired != exStyle)
+            SetWindowLong(_state.Hwnd, GWL_EXSTYLE, desired);
+    }
+
     public void PositionAtTop(double surfaceWidth, double expandedHeight) =>
         PositionOnScreen(surfaceWidth, expandedHeight, null, default);
 

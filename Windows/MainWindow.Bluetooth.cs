@@ -169,6 +169,7 @@ public partial class MainWindow
                 var fadeInCollapsed = MakeCompactContentRestore();
                 CollapsedContent.BeginAnimation(OpacityProperty, fadeInCollapsed);
             }
+            ApplyFullscreenPresentation();
         };
 
         activeGrid.BeginAnimation(OpacityProperty, fadeOut);

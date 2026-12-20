@@ -57,8 +57,25 @@ public partial class MainWindow
         // can close its overlay before this queued input is processed.
         if (IsScreenCaptureActive) return;
         if (IsGreetingInteractionBlocked) return;
-        if (_cleanedUp || _spotlightMorphSessionActive || _spotlightMorphOwnsNotchVisibility ||
-            (!_isExpanded && !_isMusicExpanded)) return;
+        if (_cleanedUp || _spotlightMorphSessionActive || _spotlightMorphOwnsNotchVisibility) return;
+        if (_isHiddenByFullscreen)
+        {
+            var clickPt = new Point(pt.x, pt.y);
+            if (_notchManager.HoverService.IsPointOverNotch(clickPt) ||
+                _notchManager.HoverService.IsPointInTopEdgeRevealZone(clickPt))
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    if (_cleanedUp) return;
+                    _fullscreenClickRevealActive = true;
+                    UpdateFullscreenAutoHideState(force: true);
+                    if (!_isExpanded && !_isMusicExpanded)
+                        ExpandNotch();
+                });
+            }
+            return;
+        }
+        if (!_isExpanded && !_isMusicExpanded) return;
         // Capture against the visible shell at mouse-down, before queued layout
         // or animation work can move/resize it under this click.
         _outsideClicks.Enqueue(new OutsideClickSnapshot(pt));

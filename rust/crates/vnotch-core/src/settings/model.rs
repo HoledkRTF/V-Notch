@@ -280,7 +280,7 @@ pub struct NotchSettings {
     pub enable_blur_effects: bool,
     /// Show media artwork behind notch toggle.
     pub show_media_art_background: bool,
-    /// Target animation FPS `[30, 550]`.
+    /// Target animation FPS `[30, 240]`.
     pub animation_fps: i32,
     /// Auto-match animation FPS to monitor refresh rate.
     pub auto_animation_fps: bool,
@@ -415,6 +415,13 @@ pub struct NotchSettings {
     pub hide_on_exclusive_fullscreen: bool,
     /// Hide on windowed/borderless fullscreen apps.
     pub hide_on_windowed_fullscreen: bool,
+    /// Shrink the notch while a fullscreen app is active.
+    pub shrink_on_fullscreen: bool,
+    /// Hide the notch under fullscreen apps when idle.
+    pub hide_under_fullscreen_when_idle: bool,
+    /// Per-app lyric lead-in overrides in milliseconds.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub lyrics_app_lead_in_ms: BTreeMap<String, i32>,
     /// Enable performance diagnostic overlay.
     pub enable_debug_mode: bool,
     /// Saved diagnostic overlay X coordinate.
@@ -616,7 +623,7 @@ pub struct NotchSettings {
 impl Default for NotchSettings {
     #[allow(
         clippy::too_many_lines,
-        reason = "Flat 158-field NotchSettings::default() struct literal matching C# model"
+        reason = "Flat 161-field NotchSettings::default() struct literal matching C# model"
     )]
     fn default() -> Self {
         Self {
@@ -698,6 +705,9 @@ impl Default for NotchSettings {
             enable_dynamic_island_mode: false,
             hide_on_exclusive_fullscreen: false,
             hide_on_windowed_fullscreen: false,
+            shrink_on_fullscreen: true,
+            hide_under_fullscreen_when_idle: false,
+            lyrics_app_lead_in_ms: BTreeMap::new(),
             enable_debug_mode: false,
             debug_window_x: None,
             debug_window_y: None,
@@ -897,6 +907,7 @@ impl NotchSettings {
             && self.floats_and_positions_eq(other)
             && self.liquid_glass_eq(other)
             && self.strings_eq(other)
+            && self.lyrics_app_lead_in_ms == other.lyrics_app_lead_in_ms
             && extension_data_equals(&self.extension_data, &other.extension_data)
     }
 
@@ -968,6 +979,8 @@ impl NotchSettings {
             && self.enable_dynamic_island_mode == o.enable_dynamic_island_mode
             && self.hide_on_exclusive_fullscreen == o.hide_on_exclusive_fullscreen
             && self.hide_on_windowed_fullscreen == o.hide_on_windowed_fullscreen
+            && self.shrink_on_fullscreen == o.shrink_on_fullscreen
+            && self.hide_under_fullscreen_when_idle == o.hide_under_fullscreen_when_idle
             && self.enable_debug_mode == o.enable_debug_mode
             && self.enable_idle_auto_hide == o.enable_idle_auto_hide
             && self.idle_auto_hide_delay == o.idle_auto_hide_delay

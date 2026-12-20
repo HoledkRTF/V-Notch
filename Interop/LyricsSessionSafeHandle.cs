@@ -36,6 +36,13 @@ internal sealed unsafe partial class LyricsSessionSafeHandle : VNotchSafeHandle
         out ulong outJobId);
 
     [LibraryImport(NativeAbi.RustLibraryName)]
+    private static partial int vn_lyrics_audio_align_async(
+        long lyrics,
+        byte* reqJson,
+        uint reqLen,
+        out ulong outJobId);
+
+    [LibraryImport(NativeAbi.RustLibraryName)]
     private static partial int vn_lyrics_fetch_subtitles_async(
         long lyrics,
         M10Native.VnSubtitleFetchRequest* req,
@@ -89,6 +96,46 @@ internal sealed unsafe partial class LyricsSessionSafeHandle : VNotchSafeHandle
                 NativeResult.RequireSuccess(
                     vn_lyrics_fetch_async((long)DangerousGetHandle(), pJson, (uint)jsonBytes.Length, out ulong jobId),
                     nameof(vn_lyrics_fetch_async));
+                return jobId;
+            }
+        }
+        finally
+        {
+            if (addedRef)
+            {
+                DangerousRelease();
+            }
+        }
+    }
+
+    internal ulong StartAudioAlignAsync(
+        string videoId,
+        string trackKey,
+        string title,
+        string artist,
+        int durationSeconds,
+        double playbackPositionSec)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed || IsInvalid, this);
+        byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            videoId,
+            trackKey,
+            title,
+            artist,
+            durationSeconds,
+            playbackPositionSec,
+        });
+
+        bool addedRef = false;
+        try
+        {
+            DangerousAddRef(ref addedRef);
+            fixed (byte* pJson = jsonBytes)
+            {
+                NativeResult.RequireSuccess(
+                    vn_lyrics_audio_align_async((long)DangerousGetHandle(), pJson, (uint)jsonBytes.Length, out ulong jobId),
+                    nameof(vn_lyrics_audio_align_async));
                 return jobId;
             }
         }

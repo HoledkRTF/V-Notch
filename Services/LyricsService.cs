@@ -14,6 +14,7 @@ internal sealed class LyricsService : IDisposable
     private readonly object _handleLock = new();
     private readonly IDisposable _subscription;
     private readonly ConcurrentDictionary<ulong, PendingFetch> _pendingJobs = new();
+    private readonly ConcurrentDictionary<ulong, TaskCompletionSource<AudioAlignOutcome?>> _pendingAlignJobs = new();
     private LyricsSessionSafeHandle _handle;
     private bool _disposed;
 
@@ -91,6 +92,69 @@ internal sealed class LyricsService : IDisposable
         }
     }
 
+    public async Task<AudioAlignOutcome?> StartAudioAlignAsync(
+        string videoId,
+        string trackKey,
+        string title,
+        string artist,
+        int durationSeconds,
+        double playbackPositionSec,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(videoId) ||
+            string.IsNullOrWhiteSpace(title) ||
+            cancellationToken.IsCancellationRequested ||
+            !NetworkPrivacy.Current.IsAllowed(NetworkFeature.Lyrics))
+        {
+            return null;
+        }
+
+        var tcs = new TaskCompletionSource<AudioAlignOutcome?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ulong jobId = M10SessionChannel.Shared.SubmitJob(
+            () =>
+            {
+                lock (_handleLock)
+                {
+                    if (_disposed)
+                    {
+                        return 0;
+                    }
+
+                    return _handle.StartAudioAlignAsync(
+                        videoId,
+                        trackKey,
+                        title,
+                        artist,
+                        durationSeconds,
+                        playbackPositionSec);
+                }
+            },
+            id => _pendingAlignJobs[id] = tcs);
+
+        if (jobId == 0)
+        {
+            return null;
+        }
+
+        M10SessionChannel.Shared.DrainEvents();
+        using CancellationTokenRegistration reg = cancellationToken.Register(() =>
+        {
+            if (_pendingAlignJobs.TryRemove(jobId, out TaskCompletionSource<AudioAlignOutcome?>? pending))
+            {
+                pending.TrySetCanceled(cancellationToken);
+            }
+        });
+
+        try
+        {
+            return await tcs.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            _pendingAlignJobs.TryRemove(jobId, out _);
+        }
+    }
+
     public void Reset()
     {
         LyricsSessionSafeHandle? oldHandle;
@@ -102,6 +166,7 @@ internal sealed class LyricsService : IDisposable
             }
 
             CancelAllPending();
+            CancelAllAlignJobs();
             oldHandle = _handle;
             _handle = LyricsSessionSafeHandle.Create(M10SessionChannel.Shared.SessionHandle, DefaultCacheCapacity);
         }
@@ -121,6 +186,7 @@ internal sealed class LyricsService : IDisposable
 
             _disposed = true;
             CancelAllPending();
+            CancelAllAlignJobs();
             oldHandle = _handle;
         }
 
@@ -139,8 +205,51 @@ internal sealed class LyricsService : IDisposable
         }
     }
 
+    private void CancelAllAlignJobs()
+    {
+        foreach (KeyValuePair<ulong, TaskCompletionSource<AudioAlignOutcome?>> entry in _pendingAlignJobs)
+        {
+            if (_pendingAlignJobs.TryRemove(entry.Key, out TaskCompletionSource<AudioAlignOutcome?>? pending))
+            {
+                pending.TrySetResult(null);
+            }
+        }
+    }
+
+    private static double ReadDouble(JsonElement root, string name, double fallback) =>
+        root.TryGetProperty(name, out JsonElement prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out double value)
+            ? value
+            : fallback;
+
     private void OnSessionEvent(string kind, JsonElement root)
     {
+        if (string.Equals(kind, "audioAlignCompleted", StringComparison.Ordinal))
+        {
+            if (!root.TryGetProperty("job_id", out JsonElement alignJobProp) || !alignJobProp.TryGetUInt64(out ulong alignJobId))
+            {
+                return;
+            }
+
+            if (!_pendingAlignJobs.TryRemove(alignJobId, out TaskCompletionSource<AudioAlignOutcome?>? alignTcs))
+            {
+                return;
+            }
+
+            bool ok = root.TryGetProperty("ok", out JsonElement okProp) && okProp.ValueKind == JsonValueKind.True;
+            string reason = root.TryGetProperty("reason", out JsonElement reasonProp) && reasonProp.ValueKind == JsonValueKind.String
+                ? reasonProp.GetString() ?? string.Empty
+                : string.Empty;
+            alignTcs.TrySetResult(new AudioAlignOutcome(
+                ok,
+                ReadDouble(root, "speed", 1.0),
+                ReadDouble(root, "intercept", 0.0),
+                ReadDouble(root, "confidence", 0.0),
+                ReadDouble(root, "shift_sec", 0.0),
+                ReadDouble(root, "playback_position_sec", 0.0),
+                reason));
+            return;
+        }
+
         bool isPreview = string.Equals(kind, "lyricsPreview", StringComparison.Ordinal);
         bool isCompleted = string.Equals(kind, "lyricsCompleted", StringComparison.Ordinal);
         if (!isPreview && !isCompleted)
@@ -190,3 +299,12 @@ internal sealed class LyricsService : IDisposable
         TaskCompletionSource<LyricsResult?> Tcs,
         Action<LyricsResult>? OnAvailable);
 }
+
+internal sealed record AudioAlignOutcome(
+    bool Ok,
+    double Speed,
+    double Intercept,
+    double Confidence,
+    double ShiftSec,
+    double PlaybackPositionSec,
+    string Reason);

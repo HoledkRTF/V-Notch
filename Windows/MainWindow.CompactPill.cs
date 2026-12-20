@@ -111,6 +111,7 @@ public partial class MainWindow
         }
         ExitCompactThumbnailHoverForSlot();
         EnforceCompactPresentationOwner();
+        ApplyFullscreenPresentation();
         return true;
     }
 

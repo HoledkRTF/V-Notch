@@ -239,6 +239,7 @@ public partial class MainWindow
             FetchLyricsForTrack(info).SafeFireAndForget("LYRICS");
         }
 
+        if (hasTrack && !isThumbnailOnlyUpdate) EnsureVideoIntroAlignment(info);
         if (!isThumbnailOnlyUpdate) PrefetchSpotifyLyrics(info);
         QueueCompactMarqueeRefresh();
 
@@ -878,6 +879,10 @@ public partial class MainWindow
                 FadeSwitch(MusicCompactContent, CollapsedContent);
             });
         }
+
+        // Entering or leaving compact music can enable or drop the fullscreen
+        // compact-lyrics exception, so re-apply the shrink presentation.
+        ApplyFullscreenPresentation();
     }
 
     #endregion

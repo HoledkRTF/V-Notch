@@ -355,6 +355,26 @@ pub extern "system" fn vn_lyrics_fetch_async(
     })
 }
 
+/// Schedules an async audio alignment job, returning `job_id` (`vn_lyrics_audio_align_async`).
+#[unsafe(no_mangle)]
+pub extern "system" fn vn_lyrics_audio_align_async(
+    lyrics: i64,
+    req_json: *const u8,
+    req_len: u32,
+    out_job_id: *mut u64,
+) -> i32 {
+    ffi_guard(|| {
+        ensure_out_ptr(out_job_id)?;
+        // SAFETY: The FFI caller supplies readable bytes for the declared length, borrowed only during this call.
+        let bytes = unsafe { read_bytes(req_json, req_len) }?;
+        let host = LYRICS_SESSIONS
+            .acquire(lyrics)
+            .ok_or(VnStatus::InvalidArg)?;
+        let job_id = host.fetch_audio_align_async(bytes).map_err(to_status)?;
+        write_out(out_job_id, job_id)
+    })
+}
+
 /// Schedules an async `YouTube` subtitle job, returning `job_id` (`vn_lyrics_fetch_subtitles_async`).
 #[unsafe(no_mangle)]
 pub extern "system" fn vn_lyrics_fetch_subtitles_async(

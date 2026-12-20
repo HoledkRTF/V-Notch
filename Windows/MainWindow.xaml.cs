@@ -301,9 +301,15 @@ public partial class MainWindow : Window
         _mediaDisplayController = new MediaDisplayController();
         InitializeCameraController();
         _fullscreenController = new FullscreenAutoHideController(() => _hwnd, _settings,
-            isAutoHideSuppressed: () => _isSecondaryView || _transitionCoordinator.TargetView == VNotch.Models.NotchView.Secondary,
+            isAutoHideSuppressed: () => _isSecondaryView
+                || _transitionCoordinator.TargetView == VNotch.Models.NotchView.Secondary
+                || _isExpanded
+                || _isMusicExpanded
+                || _fullscreenClickRevealActive
+                || IsMusicPlayingForFullscreen(),
             isVisibilityFrozen: () => IsScreenCaptureActive);
         _fullscreenController.HideStateChanged += FullscreenController_HideStateChanged;
+        _fullscreenController.FullscreenAppStateChanged += FullscreenController_FullscreenAppStateChanged;
         _fullscreenController.RecheckNeeded += ScheduleFullscreenRecheck;
         _moduleHost = moduleHost;
         _batteryModule = batteryModule;
@@ -664,11 +670,22 @@ public partial class MainWindow : Window
         && (isExpanded || isMusicExpanded)
         && !isAnimating;
 
+    private bool _fullscreenClickRevealActive;
+    private bool _fullscreenShrinkApplied;
+    private bool IsMusicPlayingForFullscreen() =>
+        _currentMediaInfo?.IsPlaying ?? false;
+
     private void CollapseAll()
     {
         if (_isDebugViewLocked) return;
         if (_isMusicExpanded) CollapseMusicWidget();
         if (_isExpanded) CollapseNotch();
+        if (_fullscreenClickRevealActive)
+        {
+            _fullscreenClickRevealActive = false;
+            UpdateFullscreenAutoHideState(force: true);
+        }
+        ApplyFullscreenPresentation();
     }
 
     private bool _cleanedUp;
@@ -1157,6 +1174,54 @@ public partial class MainWindow : Window
             TriggerZOrderBurst(TimeSpan.FromMilliseconds(900));
             EnsureTopmost(force: true);
         }
+    }
+
+    private void FullscreenController_FullscreenAppStateChanged(bool isFullscreen)
+    {
+        ApplyFullscreenPresentation();
+    }
+
+    // Single place that applies the fullscreen shrink state. Safe to call at any
+    // time: click-through is always updated, and shell geometry only changes once
+    // the notch is at rest.
+    private void ApplyFullscreenPresentation()
+    {
+        if (_cleanedUp) return;
+        bool shrink = ShouldShrinkForFullscreen();
+        bool interactive = !_isExpanded && !_isMusicExpanded && !_isAnimating;
+        _overlayWindow?.SetClickThrough(shrink && interactive);
+        if (!interactive) return;
+        if (!shrink && !_fullscreenShrinkApplied) return;
+
+        FrameworkElement contentToShow = _isMusicCompactMode ? MusicCompactContent : CollapsedContent;
+        FrameworkElement contentToHide = _isMusicCompactMode ? CollapsedContent : MusicCompactContent;
+        if (shrink)
+        {
+            contentToShow.BeginAnimation(OpacityProperty, null);
+            contentToHide.BeginAnimation(OpacityProperty, null);
+            contentToShow.Visibility = Visibility.Collapsed;
+            contentToHide.Visibility = Visibility.Collapsed;
+        }
+        else if (_compactPillArbiter.ActiveSlot == CompactPillSlot.None)
+        {
+            contentToShow.BeginAnimation(OpacityProperty, null);
+            contentToShow.Opacity = 1;
+            contentToShow.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            EnforceCompactPresentationOwner();
+        }
+
+        _fullscreenShrinkApplied = shrink;
+        _collapsedWidth = GetCollapsedWidth();
+        _collapsedHeight = GetCollapsedHeight();
+        _cornerRadiusCollapsed = GetCollapsedCornerRadius();
+        AnimateCompactWidth(_collapsedWidth, _dur350, _easeExpOut6, 0);
+        NotchBorder.BeginAnimation(HeightProperty, MakeAnim(_collapsedHeight, _dur350, _easeExpOut6));
+        AnimateCornerRadius(_cornerRadiusCollapsed, _dur350.TimeSpan);
+        UpdateNotchClip();
+        UpdateMediaBackgroundFootprint();
     }
 
     private void ScheduleFullscreenRecheck()

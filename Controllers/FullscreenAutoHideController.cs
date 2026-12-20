@@ -20,6 +20,8 @@ public sealed class FullscreenAutoHideController : IDisposable
     private readonly Func<IntPtr> _getNotchHwnd;
     private readonly Func<bool>? _isAutoHideSuppressed;
     private readonly Func<bool>? _isVisibilityFrozen;
+    private readonly Func<IntPtr> _getForegroundWindow;
+    private readonly Func<IntPtr, IntPtr, bool> _probeFullscreenAppActive;
     private readonly ShellCoordinatorSafeHandle _coordinator = ShellCoordinatorSafeHandle.Create();
     private NotchSettings _settings;
     private readonly Timer _pollTimer;
@@ -29,11 +31,14 @@ public sealed class FullscreenAutoHideController : IDisposable
     private int _wakePending;
     private bool _pollActive;
     private bool _isHiddenByFullscreen;
+    private bool _isFullscreenAppActive;
     private bool _disposed;
 
     public bool IsHiddenByFullscreen => _isHiddenByFullscreen;
+    public bool IsFullscreenAppActive => _isFullscreenAppActive;
 
     public event Action<bool>? HideStateChanged;
+    public event Action<bool>? FullscreenAppStateChanged;
 
     public event Action? RecheckNeeded;
 
@@ -42,10 +47,24 @@ public sealed class FullscreenAutoHideController : IDisposable
         NotchSettings settings,
         Func<bool>? isAutoHideSuppressed = null,
         Func<bool>? isVisibilityFrozen = null)
+        : this(getNotchHwnd, settings, isAutoHideSuppressed, isVisibilityFrozen, null, null)
+    {
+    }
+
+    internal FullscreenAutoHideController(
+        Func<IntPtr> getNotchHwnd,
+        NotchSettings settings,
+        Func<bool>? isAutoHideSuppressed,
+        Func<bool>? isVisibilityFrozen,
+        Func<IntPtr>? getForegroundWindow,
+        Func<IntPtr, IntPtr, bool>? isFullscreenAppActive)
     {
         _getNotchHwnd = getNotchHwnd ?? throw new ArgumentNullException(nameof(getNotchHwnd));
         _isAutoHideSuppressed = isAutoHideSuppressed;
         _isVisibilityFrozen = isVisibilityFrozen;
+        _getForegroundWindow = getForegroundWindow ?? GetForegroundWindow;
+        _probeFullscreenAppActive = isFullscreenAppActive ?? ((hwnd, notchHwnd) =>
+            FullscreenDetector.ShouldHideForFullscreen(hwnd, notchHwnd, true, true));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
         _dispatcher = Dispatcher.CurrentDispatcher;
@@ -74,16 +93,18 @@ public sealed class FullscreenAutoHideController : IDisposable
             return false;
         }
 
+        bool hideExcl = _settings.HideOnExclusiveFullscreen || _settings.HideUnderFullscreenWhenIdle;
+        bool hideWin = _settings.HideOnWindowedFullscreen || _settings.HideUnderFullscreenWhenIdle;
         bool frozen = _isVisibilityFrozen?.Invoke() == true;
         bool suppressed = _isAutoHideSuppressed?.Invoke() == true;
         IntPtr targetHwnd = !frozen && foregroundHwnd == IntPtr.Zero && !suppressed
-            && (_settings.HideOnExclusiveFullscreen || _settings.HideOnWindowedFullscreen)
-            ? GetForegroundWindow()
+            && (hideExcl || hideWin)
+            ? _getForegroundWindow()
             : foregroundHwnd;
 
         bool currentHidden = Volatile.Read(ref _isHiddenByFullscreen);
-        uint flags = (_settings.HideOnExclusiveFullscreen ? FlagHideExclusive : 0u)
-            | (_settings.HideOnWindowedFullscreen ? FlagHideWindowed : 0u)
+        uint flags = (hideExcl ? FlagHideExclusive : 0u)
+            | (hideWin ? FlagHideWindowed : 0u)
             | (suppressed ? FlagSuppressed : 0u)
             | (force ? FlagForce : 0u)
             | (frozen ? FlagFrozen : 0u)
@@ -101,6 +122,24 @@ public sealed class FullscreenAutoHideController : IDisposable
         if (eval.RecheckNeeded != 0)
         {
             RecheckNeeded?.Invoke();
+        }
+
+        bool shrinkEnabled = _settings.ShrinkOnFullscreen;
+        if (shrinkEnabled)
+        {
+            IntPtr fg = !frozen && foregroundHwnd == IntPtr.Zero ? _getForegroundWindow() : foregroundHwnd;
+            bool fsActive = !frozen && fg != IntPtr.Zero && _probeFullscreenAppActive(fg, notchHwnd);
+            bool prevFs = Volatile.Read(ref _isFullscreenAppActive);
+            if (fsActive != prevFs)
+            {
+                Volatile.Write(ref _isFullscreenAppActive, fsActive);
+                FullscreenAppStateChanged?.Invoke(fsActive);
+            }
+        }
+        else if (Volatile.Read(ref _isFullscreenAppActive))
+        {
+            Volatile.Write(ref _isFullscreenAppActive, false);
+            FullscreenAppStateChanged?.Invoke(false);
         }
 
         if (eval.Changed == 0)
@@ -143,7 +182,7 @@ public sealed class FullscreenAutoHideController : IDisposable
             return;
         }
 
-        bool enabled = _settings.HideOnExclusiveFullscreen || _settings.HideOnWindowedFullscreen;
+        bool enabled = _settings.HideOnExclusiveFullscreen || _settings.HideOnWindowedFullscreen || _settings.HideUnderFullscreenWhenIdle || _settings.ShrinkOnFullscreen;
         if (enabled == _pollActive)
         {
             return;
@@ -170,15 +209,26 @@ public sealed class FullscreenAutoHideController : IDisposable
             }
 
             bool hidden = Volatile.Read(ref _isHiddenByFullscreen);
-            bool wake = hidden && _isAutoHideSuppressed != null;
+            bool suppressed = _isAutoHideSuppressed?.Invoke() == true;
+            bool wake = hidden && suppressed;
             if (!wake)
             {
-                IntPtr foreground = GetForegroundWindow();
-                wake = FullscreenDetector.ShouldHideForFullscreen(
-                    foreground,
-                    notchHwnd,
-                    settings.HideOnExclusiveFullscreen,
-                    settings.HideOnWindowedFullscreen) != hidden;
+                IntPtr foreground = _getForegroundWindow();
+                if (!suppressed)
+                {
+                    bool hideExcl = settings.HideOnExclusiveFullscreen || settings.HideUnderFullscreenWhenIdle;
+                    bool hideWin = settings.HideOnWindowedFullscreen || settings.HideUnderFullscreenWhenIdle;
+                    wake = FullscreenDetector.ShouldHideForFullscreen(
+                        foreground,
+                        notchHwnd,
+                        hideExcl,
+                        hideWin) != hidden;
+                }
+                if (!wake && settings.ShrinkOnFullscreen)
+                {
+                    bool fs = Volatile.Read(ref _isFullscreenAppActive);
+                    wake = _probeFullscreenAppActive(foreground, notchHwnd) != fs;
+                }
             }
 
             if (!wake || _dispatcher.HasShutdownStarted || Interlocked.Exchange(ref _wakePending, 1) != 0)

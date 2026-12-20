@@ -170,10 +170,24 @@ mod win32_scan {
                 continue;
             };
             if ctrl == UIA_DocumentControlTypeId {
+                inspect_document_url(&child, out);
                 continue;
             }
             inspect_browser_ctrl(&child, ctrl, firefox, out);
             queue.push_back((child, depth + 1));
+        }
+    }
+
+    fn inspect_document_url(elem: &IUIAutomationElement, out: &mut BrowserChromeResult) {
+        if !out.address.is_empty() {
+            return;
+        }
+        let mut val = prop_str(elem, UIA_ValueValuePropertyId);
+        if val.is_empty() {
+            val = prop_str(elem, UIA_LegacyIAccessibleValuePropertyId);
+        }
+        if is_media_url(&val) {
+            out.address = normalize_url(&val);
         }
     }
 

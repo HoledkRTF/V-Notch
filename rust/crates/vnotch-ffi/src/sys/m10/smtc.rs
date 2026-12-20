@@ -197,6 +197,10 @@ impl RewindTracker {
     }
 }
 
+fn session_is_os_current(session_identity: usize, current_session_identity: Option<usize>) -> bool {
+    current_session_identity == Some(session_identity)
+}
+
 fn compute_seek_target(position_ticks: i64, start_ticks: i64, end_ticks: i64) -> i64 {
     let dur = end_ticks.saturating_sub(start_ticks).max(0);
     let clamped = MediaTransportLogic::clamp_seek_target(position_ticks.max(0), dur);
@@ -209,7 +213,7 @@ mod winrt_impl {
         DIRTY_CURRENT, DIRTY_MEDIA_PROPS, DIRTY_PLAYBACK, DIRTY_SESSIONS, DIRTY_TIMELINE,
         FILETIME_TO_DOTNET_TICKS, RewindTracker, SessionHint, SmtcDirtyFlags, SmtcRawSession,
         TransportAction, TransportOutcome, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
-        VK_MEDIA_PREV_TRACK, compute_seek_target,
+        VK_MEDIA_PREV_TRACK, compute_seek_target, session_is_os_current,
     };
     use crate::sys::m04::win32_misc::send_extended_key_tap;
     use std::collections::{HashMap, HashSet};
@@ -306,12 +310,11 @@ mod winrt_impl {
         /// # Errors
         /// Returns [`VnCoreError::Failure`] if WinRT enumeration fails.
         pub async fn collect_sessions(&mut self) -> Result<Vec<SmtcRawSession>, VnCoreError> {
-            let current_aumid = self
+            let current_session_identity = self
                 .manager
                 .GetCurrentSession()
                 .ok()
-                .and_then(|s| s.SourceAppUserModelId().ok())
-                .map(|h| h.to_string_lossy());
+                .map(|session| session.as_raw() as usize);
             let list = self
                 .manager
                 .GetSessions()
@@ -328,7 +331,7 @@ mod winrt_impl {
                 self.bind_session_once(identity, &session);
                 if let Ok(Some(raw)) = tokio::time::timeout(
                     std::time::Duration::from_millis(500),
-                    read_single_session(&session, identity, current_aumid.as_deref()),
+                    read_single_session(&session, identity, current_session_identity),
                 )
                 .await
                 {
@@ -524,10 +527,10 @@ mod winrt_impl {
     async fn read_single_session(
         session: &SmtcSession,
         identity: usize,
-        current_aumid: Option<&str>,
+        current_session_identity: Option<usize>,
     ) -> Option<SmtcRawSession> {
         let source_app_id = session.SourceAppUserModelId().ok()?.to_string_lossy();
-        let is_os_current = current_aumid.is_some_and(|cur| cur == source_app_id);
+        let is_os_current = session_is_os_current(identity, current_session_identity);
         let (is_playing, playback_rate, is_seek_enabled) = read_playback_info(session);
         let (position_ticks, duration_ticks, seek_start_ticks, last_updated_utc_ticks) =
             read_timeline_fields(session);
@@ -662,6 +665,14 @@ pub use winrt_impl::WinRtSmtcAdapter;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_marker_matches_only_the_exact_smtc_session() {
+        let current = Some(0x1234);
+        assert!(session_is_os_current(0x1234, current));
+        assert!(!session_is_os_current(0x5678, current));
+        assert!(!session_is_os_current(0x1234, None));
+    }
 
     #[test]
     fn dirty_flags_coalesce_and_clear_atomically() {

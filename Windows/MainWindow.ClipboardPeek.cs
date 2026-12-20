@@ -167,6 +167,7 @@ public partial class MainWindow
         CompactThumbnailBorder.BeginAnimation(OpacityProperty, thumbFadeIn);
 
         ShowMusicVisualizer(duration: _dur100);
+        ApplyFullscreenPresentation();
     }
 
     private void CancelClipboardPeekImmediate()

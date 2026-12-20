@@ -197,6 +197,9 @@ fn score_json_candidate(
     {
         norm_a.clone_into(&mut cand_a);
     }
+    if cand_a != norm_a && artist_credit_matches(&artist, norm_a) {
+        norm_a.clone_into(&mut cand_a);
+    }
     let mut score = score_title_artist(&cand_t, &cand_a, norm_t, norm_a);
     if score <= 0 {
         return 0;
@@ -219,6 +222,26 @@ fn score_title_artist(cand_t: &str, cand_a: &str, norm_t: &str, norm_a: &str) ->
         return 0;
     }
     160
+}
+
+fn artist_credit_matches(raw_artist: &str, norm_a: &str) -> bool {
+    if norm_a.is_empty() || raw_artist.trim().is_empty() {
+        return false;
+    }
+    let mut staged = raw_artist.to_lowercase();
+    for sep in [
+        " featuring ",
+        " feat. ",
+        " feat ",
+        " ft. ",
+        " ft ",
+    ] {
+        staged = staged.replace(sep, ",");
+    }
+    staged
+        .split(|c: char| matches!(c, ',' | ';'))
+        .map(lyrics_normalize_for_matching)
+        .any(|part| part == norm_a)
 }
 
 fn candidate_title(item: &Value) -> String {

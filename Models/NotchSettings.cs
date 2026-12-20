@@ -142,6 +142,9 @@ public partial class NotchSettings : IJsonOnDeserialized
 
     public bool HideOnExclusiveFullscreen { get; set; } = false;
     public bool HideOnWindowedFullscreen { get; set; } = false;
+    public bool ShrinkOnFullscreen { get; set; } = true;
+    public bool HideUnderFullscreenWhenIdle { get; set; } = false;
+    public Dictionary<string, int> LyricsAppLeadInMs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public bool EnableDebugMode { get; set; } = false;
     public double? DebugWindowX { get; set; }
@@ -299,7 +302,9 @@ public partial class NotchSettings : IJsonOnDeserialized
         for (int i = 0; i < _cloneableProperties.Length; i++)
         {
             var prop = _cloneableProperties[i];
-            if (prop.PropertyType == typeof(LiquidGlassConfig) || prop.PropertyType == typeof(Dictionary<string, JsonElement>))
+            if (prop.PropertyType == typeof(LiquidGlassConfig) ||
+                prop.PropertyType == typeof(Dictionary<string, JsonElement>) ||
+                prop.PropertyType == typeof(Dictionary<string, int>))
                 continue;
 
             var p1 = Expression.Property(left, prop);
@@ -348,6 +353,9 @@ public partial class NotchSettings : IJsonOnDeserialized
             ? new Dictionary<string, JsonElement>(ExtensionData, StringComparer.Ordinal)
             : null;
         clone.ExtensionData?.Remove("SpotifySpDc");
+        clone.LyricsAppLeadInMs = LyricsAppLeadInMs != null
+            ? new Dictionary<string, int>(LyricsAppLeadInMs, LyricsAppLeadInMs.Comparer)
+            : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         return clone;
     }
 
@@ -386,7 +394,24 @@ public partial class NotchSettings : IJsonOnDeserialized
         if (LiquidGlassCustom != null && other.LiquidGlassCustom != null && !LiquidGlassCustom.ValueEquals(other.LiquidGlassCustom))
             return false;
 
+        if (!IntDictionaryEquals(LyricsAppLeadInMs, other.LyricsAppLeadInMs))
+            return false;
+
         return ExtensionDataEquals(ExtensionData, other.ExtensionData);
+    }
+
+    private static bool IntDictionaryEquals(Dictionary<string, int>? left, Dictionary<string, int>? right)
+    {
+        int leftCount = left?.Count ?? 0;
+        int rightCount = right?.Count ?? 0;
+        if (leftCount != rightCount) return false;
+        if (leftCount == 0) return true;
+        foreach (var (key, value) in left!)
+        {
+            if (!right!.TryGetValue(key, out int otherValue) || otherValue != value)
+                return false;
+        }
+        return true;
     }
 }
 

@@ -272,6 +272,7 @@ public partial class MainWindow
                 var fadeInCollapsed = MakeCompactContentRestore();
                 CollapsedContent.BeginAnimation(OpacityProperty, fadeInCollapsed);
             }
+            ApplyFullscreenPresentation();
         };
 
         ChargingNotification.BeginAnimation(OpacityProperty, fadeOut);

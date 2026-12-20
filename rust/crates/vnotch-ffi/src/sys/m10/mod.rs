@@ -1,6 +1,7 @@
 //! OS integration seams for M10 (`MediaEngine`, `WinRT` SMTC, STA UIA/WinEvent, HTTP lyrics/Canvas).
 
 pub(crate) mod artwork_fallback;
+pub(crate) mod audio_align;
 pub mod http_pipelines;
 pub(crate) mod http_shared;
 pub(crate) mod lyrics_providers;

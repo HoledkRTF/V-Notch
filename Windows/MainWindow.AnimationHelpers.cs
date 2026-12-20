@@ -604,8 +604,19 @@ public partial class MainWindow
         UpdateMediaBackgroundFootprint();
     }
 
+    private bool ShouldShrinkForFullscreen() =>
+        _settings.ShrinkOnFullscreen
+        && (_fullscreenController?.IsFullscreenAppActive ?? false)
+        && !((_currentMediaInfo?.IsPlaying ?? false) && _isMusicCompactMode && _hasCompactLyricLine)
+        && !_isExpanded
+        && !_isMusicExpanded
+        && _compactPillArbiter.ActiveSlot == VNotch.Controllers.CompactPillSlot.None;
+
     private double GetCollapsedWidth()
     {
+        if (ShouldShrinkForFullscreen())
+            return 110;
+
         double width = _settings.EnableDynamicIslandMode
             ? _settings.DynamicIslandWidth
             : _settings.Width;
@@ -618,6 +629,9 @@ public partial class MainWindow
 
     private double GetCollapsedHeight()
     {
+        if (ShouldShrinkForFullscreen())
+            return 12;
+
         return _settings.EnableDynamicIslandMode
             ? _settings.DynamicIslandHeight
             : _settings.Height;
@@ -625,6 +639,9 @@ public partial class MainWindow
 
     private double GetCollapsedCornerRadius()
     {
+        if (ShouldShrinkForFullscreen())
+            return 6;
+
         return _settings.EnableDynamicIslandMode
             ? Math.Max(0, _collapsedHeight / 2.0)
             : _settings.CornerRadius;
