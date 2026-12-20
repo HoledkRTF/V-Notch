@@ -19,14 +19,52 @@ public partial class MainWindow
     private const string LocKeyUpdateVersion = "update.version";
     private UiScheduledTimer? _updatePulseTimer;
     private DateTime _updatePulseStartedAtUtc;
+    private bool _sourceAutoUpdateActive;
 
     [System.Runtime.InteropServices.LibraryImport(NativeAbi.RustLibraryName)]
     private static partial int vn_animation_compute_update_pulse_rgb(double elapsedMs, out byte outR, out byte outG, out byte outB);
 
     private void UpdateCheckTimer_Tick(object? sender, EventArgs e)
     {
-        if (_updateService == null) return;
+        if (_updateService == null || _sourceAutoUpdateActive) return;
         CheckForUpdatesAsync().SafeFireAndForget("UPDATER");
+    }
+
+    private async Task RunStartupUpdateFlowAsync()
+    {
+        SourceAutoUpdateService? sourceUpdater = null;
+        try
+        {
+            sourceUpdater = SourceAutoUpdateService.TryCreateDefault();
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Warn("SOURCE-UPDATE", $"Could not inspect the source checkout: {ex.Message}");
+        }
+
+        if (sourceUpdater != null)
+        {
+            _sourceAutoUpdateActive = true;
+            try
+            {
+                if (await sourceUpdater.TryStartUpdateAsync(_settings.AutoCheckUpdates, _settings.EnableLocalOnlyMode))
+                {
+                    await App.RequestShutdownAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                RuntimeLog.Warn("SOURCE-UPDATE", $"Startup source update failed: {ex.Message}");
+            }
+            return;
+        }
+
+        _updateCheckTimer.Start();
+        if (_updateService?.LatestUpdateInfo is { IsNewerVersion: true } initialUpdate)
+        {
+            SetAvailableUpdate(initialUpdate);
+        }
+        await CheckForUpdatesAsync();
     }
 
     private void OnUpdateCheckCompleted(object? sender, UpdateInfo? updateInfo)
@@ -79,7 +117,7 @@ public partial class MainWindow
     {
         int generation = System.Threading.Interlocked.Increment(ref _updateCheckGeneration);
 
-        if (_updateService == null || _isUpdateInstalling || !_settings.AutoCheckUpdates || _settings.EnableLocalOnlyMode)
+        if (_sourceAutoUpdateActive || _updateService == null || _isUpdateInstalling || !_settings.AutoCheckUpdates || _settings.EnableLocalOnlyMode)
             return;
 
         try

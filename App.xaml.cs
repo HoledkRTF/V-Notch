@@ -201,6 +201,7 @@ public partial class App : Application
             RuntimeLog.Log("SYSTEM", $"Application startup. Log file: {RuntimeLog.LogPath}");
             Services.GetRequiredService<AppFileCleanupService>().Start();
             mainWindow.RecordCurrentVersion();
+            EnsureStartupEntry(mainSettings.AutoStart);
             ServicePrewarmer.Prewarm(Services).SafeFireAndForget("PREWARM");
 
             base.OnStartup(e);
@@ -223,6 +224,28 @@ public partial class App : Application
         catch (Exception ex)
         {
             HandleStartupFailure(ex);
+        }
+    }
+
+    private static void EnsureStartupEntry(bool autoStartEnabled)
+    {
+        if (!autoStartEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            var startup = new WindowsStartupManager();
+            if (!startup.IsAutoStartEnabled())
+            {
+                startup.SetAutoStart(true);
+                RuntimeLog.Log("STARTUP", "Added V-Notch to the Windows startup entry.");
+            }
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Warn("STARTUP", $"Could not add the Windows startup entry: {ex.Message}");
         }
     }
 

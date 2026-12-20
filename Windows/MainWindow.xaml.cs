@@ -568,12 +568,7 @@ public partial class MainWindow : Window
         UpdateFullscreenAutoHideState(OverlayWindowController.GetForegroundWindowHandle(), force: true);
 
         _updateTimer.Start();
-        _updateCheckTimer.Start();
-        if (_updateService?.LatestUpdateInfo is { IsNewerVersion: true } initialUpdate)
-        {
-            SetAvailableUpdate(initialUpdate);
-        }
-        CheckForUpdatesAsync().SafeFireAndForget("UPDATE-CHECK");
+        RunStartupUpdateFlowAsync().SafeFireAndForget("UPDATE-CHECK");
 
         if (IsEffectivelyNotchVisible)
         {
