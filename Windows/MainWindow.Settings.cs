@@ -489,6 +489,9 @@ public partial class MainWindow
 
     private void ApplySyncedTextAndMediaBackgroundSettings(NotchSettings? oldSettings)
     {
+        if (oldSettings != null && oldSettings.EnableLyricExtraText != _settings.EnableLyricExtraText)
+            RefreshLyricsSecondaryVisibility();
+
         bool lyricsOrderChanged = oldSettings != null && oldSettings.LyricsProviderPriority != _settings.LyricsProviderPriority;
         if (lyricsOrderChanged && _syncedTextSource == SyncedTextSource.SpotifyLyrics)
         {

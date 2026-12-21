@@ -350,7 +350,8 @@ pub fn lyrics_normalize_for_matching(value: &str) -> String {
     if value.trim().is_empty() {
         return String::new();
     }
-    let stripped = strip_parentheticals(value);
+    let parenthetical_stripped = strip_parentheticals(value);
+    let stripped = strip_edition_dash_suffix(&parenthetical_stripped);
     let mut filtered = String::with_capacity(stripped.len());
     let mut needs_recomp = false;
     for ch in stripped.nfd() {
@@ -388,6 +389,61 @@ fn collapse_ascii_alnum(input: &str) -> String {
         }
     }
     result
+}
+
+/// Cuts a trailing ` - <edition>` suffix (e.g. `Song - Extended Spanish`)
+/// so dash-form editions normalize like parenthetical ones (`Song (Extended Spanish)`).
+fn strip_edition_dash_suffix(value: &str) -> String {
+    const DASHES: [&str; 3] = [" - ", " \u{2013} ", " \u{2014} "];
+    const EDITION_PREFIXES: [&str; 32] = [
+        "live",
+        "remix",
+        "cover",
+        "acoustic",
+        "piano",
+        "instrumental",
+        "karaoke",
+        "sped up",
+        "slowed",
+        "demo",
+        "nightcore",
+        "reverb",
+        "bootleg",
+        "edit",
+        "extended",
+        "spanish",
+        "english",
+        "japanese",
+        "korean",
+        "french",
+        "portuguese",
+        "remaster",
+        "remastered",
+        "version",
+        "mix",
+        "radio edit",
+        "single version",
+        "bonus track",
+        "deluxe",
+        "mono",
+        "stereo",
+        "original",
+    ];
+    for dash in DASHES {
+        if let Some(idx) = value.rfind(dash) {
+            let suffix = value[idx + dash.len()..].trim_start();
+            let lower = suffix.to_ascii_lowercase();
+            let is_edition = EDITION_PREFIXES.iter().any(|prefix| {
+                lower.strip_prefix(prefix).is_some_and(|rest| {
+                    rest.chars().next().is_none_or(|c| !c.is_ascii_alphanumeric())
+                })
+            });
+            if is_edition {
+                return value[..idx].trim_end().to_owned();
+            }
+        }
+    }
+    value.to_owned()
 }
 
 fn strip_parentheticals(value: &str) -> String {
@@ -751,7 +807,12 @@ pub struct NetEaseScoreInput<'a> {
 /// Scores a NetEase/Kugou/QQ lyrics candidate (`ScoreNetEaseCandidate`), returning `None` if rejected.
 #[must_use]
 pub fn score_netease_candidate(input: &NetEaseScoreInput<'_>) -> Option<i32> {
-    if has_edition_mismatch(input.target_title, input.cand_title) {
+    // Check both ways: a candidate without the target's edition word (`Song` for
+    // `Song - Live at Wembley`) would otherwise pass and now score as an exact
+    // title match after dash editions normalize away.
+    if has_edition_mismatch(input.target_title, input.cand_title)
+        || has_edition_mismatch(input.cand_title, input.target_title)
+    {
         return None;
     }
     let delta_ms =
@@ -882,11 +943,12 @@ pub fn clean_artist_span(artist: &str) -> &str {
 }
 
 pub(crate) fn has_edition_mismatch(target_raw: &str, cand_raw: &str) -> bool {
-    const ASCII_KW: [&str; 20] = [
+    const ASCII_KW: [&str; 21] = [
         "live",
         "remix",
         "cover",
         "acoustic",
+        "piano",
         "instrumental",
         "karaoke",
         "sped up",
@@ -972,5 +1034,21 @@ mod tests {
         .unwrap();
         assert_eq!(artists, "Frank Ocean, Buddy Ross");
         assert!(score > 100);
+    }
+
+    #[test]
+    fn lyrics_normalize_strips_edition_dash_suffix() {
+        assert_eq!(
+            lyrics_normalize_for_matching("No One Noticed - Extended Spanish"),
+            "no one noticed"
+        );
+        assert_eq!(
+            lyrics_normalize_for_matching("No One Noticed (Extended Spanish)"),
+            "no one noticed"
+        );
+        assert_eq!(
+            lyrics_normalize_for_matching("Song - Part 2"),
+            "song part 2"
+        );
     }
 }

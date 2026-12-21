@@ -979,6 +979,7 @@ public sealed class SettingsWindowControlTests
     [InlineData("EnableSmartCropCheck", nameof(NotchSettings.EnableSmartCrop))]
     [InlineData("EnableSpotifyLyricsCheck", nameof(NotchSettings.EnableSpotifyLyrics))]
     [InlineData("BrightenDarkLyricsBackgroundCheck", nameof(NotchSettings.BrightenDarkLyricsBackground))]
+    [InlineData("EnableLyricExtraTextCheck", nameof(NotchSettings.EnableLyricExtraText))]
     [InlineData("EnableYouTubeSubtitlesCheck", nameof(NotchSettings.EnableYouTubeSubtitles))]
     [InlineData("IgnoreYouTubeAutoSubtitlesCheck", nameof(NotchSettings.IgnoreYouTubeAutoSubtitles))]
     [InlineData("DynamicIslandModeCheck", nameof(NotchSettings.EnableDynamicIslandMode))]
@@ -1021,6 +1022,7 @@ public sealed class SettingsWindowControlTests
             nameof(NotchSettings.EnableSmartCrop) => settings.EnableSmartCrop,
             nameof(NotchSettings.EnableSpotifyLyrics) => settings.EnableSpotifyLyrics,
             nameof(NotchSettings.BrightenDarkLyricsBackground) => settings.BrightenDarkLyricsBackground,
+            nameof(NotchSettings.EnableLyricExtraText) => settings.EnableLyricExtraText,
             nameof(NotchSettings.EnableYouTubeSubtitles) => settings.EnableYouTubeSubtitles,
             nameof(NotchSettings.IgnoreYouTubeAutoSubtitles) => settings.IgnoreYouTubeAutoSubtitles,
             nameof(NotchSettings.EnableDynamicIslandMode) => settings.EnableDynamicIslandMode,
@@ -1147,6 +1149,7 @@ public sealed class SettingsWindowControlTests
         {
             window.EnableSpotifyLyricsCheck.IsChecked = enabled;
             Assert.Equal(enabled, window.BlurDarkOverlaySlider.IsEnabled);
+            Assert.Equal(enabled, window.EnableLyricExtraTextCheck.IsEnabled);
             window.EnableYouTubeSubtitlesCheck.IsChecked = enabled;
             Assert.Equal(enabled, window.IgnoreYouTubeAutoSubtitlesCheck.IsEnabled);
             window.EnableBlurEffectsCheck.IsChecked = enabled;

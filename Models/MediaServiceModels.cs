@@ -2,7 +2,13 @@ namespace VNotch.Services;
 
 internal readonly record struct LyricWord(TimeSpan Start, TimeSpan End, int Offset, int Length);
 
-internal readonly record struct LyricLine(TimeSpan Time, string Text, LyricWord[]? Words = null);
+internal readonly record struct LyricLine(
+    TimeSpan Time,
+    string Text,
+    LyricWord[]? Words = null,
+    string? Translation = null,
+    string? Romanization = null,
+    string? Background = null);
 
 internal sealed record LyricsResult(List<LyricLine> Lines, string Provider);
 

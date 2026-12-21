@@ -4,6 +4,7 @@ pub mod audio_align;
 pub mod brightness;
 pub mod cache;
 pub mod krc;
+pub mod lrclib_yaml;
 pub mod matching;
 pub mod parser;
 pub mod provider;
@@ -17,6 +18,7 @@ pub use audio_align::{
 pub use brightness::apply_brightness_bgra;
 pub use cache::BoundedLruCache;
 pub use krc::{decode_krc_payload, decode_krc_to_utf8};
+pub use lrclib_yaml::parse_lrclib_lyricsfile;
 pub use matching::{
     NetEaseScoreInput, clean_artist_span, contains_whole_phrase, is_credit_header_line,
     is_generic_platform_name, lyrics_normalize_for_matching, score_netease_candidate,
@@ -28,8 +30,9 @@ pub use parser::{
     parse_lrc_mux_response, parse_lyrics, try_parse_lrc_line,
 };
 pub use provider::{
-    LYRICS_PROVIDER_COUNT, LyricsProvider, LyricsRaceArbiter, LyricsSyncTier, classify_sync_tier,
-    generate_search_candidates, normalize_provider_order, parse_provider_order,
+    LYRICS_PROVIDER_COUNT, LyricsMatchConfidence, LyricsProvider, LyricsRaceArbiter, LyricsSyncTier,
+    candidate_match_confidence, classify_sync_tier, generate_search_candidates,
+    lyrics_timing_end_secs, normalize_provider_order, parse_provider_order,
 };
 pub use provider_formats::{
     ProviderPayloadResult, parse_musixmatch_richsync_str, parse_structured_lyrics_payload,

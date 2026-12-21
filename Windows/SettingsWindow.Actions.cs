@@ -517,6 +517,7 @@ public partial class SettingsWindow
         snapshot.EnableSpotifyLyrics = EnableSpotifyLyricsCheck.IsChecked ?? true;
         snapshot.LyricsProviderPriority = string.Join(',', LyricsProviderList.Items.Cast<string>());
         snapshot.BrightenDarkLyricsBackground = BrightenDarkLyricsBackgroundCheck.IsChecked == true;
+        snapshot.EnableLyricExtraText = EnableLyricExtraTextCheck.IsChecked ?? true;
         snapshot.EnableSpotifyCanvas = EnableSpotifyCanvasCheck.IsChecked == true && SpotifyCanvasConsent.HasAccepted(snapshot);
         snapshot.EnableYouTubeSubtitles = EnableYouTubeSubtitlesCheck.IsChecked ?? true;
         snapshot.IgnoreYouTubeAutoSubtitles = IgnoreYouTubeAutoSubtitlesCheck.IsChecked ?? false;

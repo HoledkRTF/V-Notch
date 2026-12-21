@@ -232,6 +232,80 @@ impl CapturedSession {
     }
 }
 
+/// Resolves the active render endpoint that carries the audio of `source_app_id`.
+///
+/// Per-app Windows audio routing can send a media app to a device that is not the
+/// default endpoint. Loopback capture on the default endpoint then records no music,
+/// so audio alignment must open the endpoint with the media app's active session.
+/// Prefers a matched endpoint whose session has non-zero peak level.
+pub(crate) fn resolve_render_device_id_for_source(source_app_id: &str) -> Option<String> {
+    if source_app_id.trim().is_empty() {
+        return None;
+    }
+    let _com = ComMtaGuard::enter();
+    // SAFETY: CoreAudio `MMDeviceEnumerator` COM instantiation under MTA scope.
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
+    // SAFETY: Active render endpoints collection.
+    let collection: IMMDeviceCollection =
+        unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }.ok()?;
+    // SAFETY: Live collection item count.
+    let count = unsafe { collection.GetCount() }.ok()?;
+    let source_pids = crate::sys::m10::volume_pids::resolve_source_process_ids(source_app_id);
+    let mut fallback: Option<String> = None;
+    for i in 0..count {
+        // SAFETY: Valid COM call retrieving endpoint `i < count` from active collection.
+        let Ok(device) = (unsafe { collection.Item(i) }) else {
+            continue;
+        };
+        let mut sessions = Vec::new();
+        if append_endpoint_sessions(&device, &mut sessions).is_err() {
+            continue;
+        }
+        let mut matched = false;
+        let mut audible = false;
+        for session in &sessions {
+            // `1` is `AudioSessionStateActive`.
+            if session.state != 1 || session.is_system_sounds {
+                continue;
+            }
+            let pid_match = session.process_id != 0 && source_pids.contains(&session.process_id);
+            if !pid_match
+                && !vnotch_core::media::session::volume_session_matches_source(
+                    &session.display_name,
+                    &session.identifier,
+                    &session.instance_identifier,
+                    source_app_id,
+                )
+            {
+                continue;
+            }
+            matched = true;
+            if session.read_peak_safe() > 0.001 {
+                audible = true;
+            }
+        }
+        if !matched {
+            continue;
+        }
+        // SAFETY: `GetId` returns a COM string freed by `take_pwstr`.
+        let Ok(raw_id) = (unsafe { device.GetId() }) else {
+            continue;
+        };
+        let device_id = take_pwstr(Some(raw_id));
+        if device_id.is_empty() {
+            continue;
+        }
+        if audible {
+            return Some(device_id);
+        }
+        if fallback.is_none() {
+            fallback = Some(device_id);
+        }
+    }
+    fallback
+}
+
 pub(crate) fn build_session_list(all_endpoints: bool) -> Result<SessionSnapshot, i32> {
     let _com = ComMtaGuard::enter();
     // SAFETY: CoreAudio `MMDeviceEnumerator` COM instantiation under MTA scope.

@@ -3584,6 +3584,18 @@
                                                         </Grid>
                                                     </StackPanel>
 
+                                                    <CheckBox x:Name="EnableLyricExtraTextCheck"
+                                                              x:Uid="enableLyricExtraText"
+                                                              Content="Show translation and pronunciation"
+                                                              Checked="EnableLyricExtraTextCheck_Changed"
+                                                              Unchecked="EnableLyricExtraTextCheck_Changed"
+                                                              Margin="0,14,0,0"/>
+                                                    <TextBlock x:Name="EnableLyricExtraTextHint"
+                                                               Text="Show the translated line, pronunciation, and background vocals under the lyric when the source provides them."
+                                                               TextWrapping="Wrap"
+                                                               Style="{StaticResource SettingHintText}"
+                                                               Margin="0,4,0,0"/>
+
                                                     <StackPanel>
                                                         <CheckBox x:Name="EnableSpotifyCanvasCheck"
                                                                   x:Uid="enableSpotifyCanvas"

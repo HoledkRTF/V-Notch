@@ -468,18 +468,19 @@ pub fn extract_ytm_search_video_id(bytes: &[u8], meta: LyricsLookupMeta<'_>) -> 
     let norm_t = lyrics_normalize_for_matching(meta.title);
     let norm_a = normalize_target_artist(meta.artist);
     let mut best = None;
-    select_ytm_search_candidate(&root, &norm_t, &norm_a, &mut best);
+    select_ytm_search_candidate(&root, meta.title, &norm_t, &norm_a, &mut best);
     best.map(|(_, id)| id)
 }
 
 fn select_ytm_search_candidate(
     value: &Value,
+    raw_title: &str,
     norm_t: &str,
     norm_a: &str,
     best: &mut Option<(i32, String)>,
 ) {
     if let Some(renderer) = value.get("musicResponsiveListItemRenderer")
-        && let Some(candidate) = score_ytm_search_candidate(renderer, norm_t, norm_a)
+        && let Some(candidate) = score_ytm_search_candidate(renderer, raw_title, norm_t, norm_a)
         && best
             .as_ref()
             .is_none_or(|(current, _)| candidate.0 > *current)
@@ -489,12 +490,12 @@ fn select_ytm_search_candidate(
     match value {
         Value::Object(map) => {
             for child in map.values() {
-                select_ytm_search_candidate(child, norm_t, norm_a, best);
+                select_ytm_search_candidate(child, raw_title, norm_t, norm_a, best);
             }
         }
         Value::Array(items) => {
             for child in items {
-                select_ytm_search_candidate(child, norm_t, norm_a, best);
+                select_ytm_search_candidate(child, raw_title, norm_t, norm_a, best);
             }
         }
         _ => {}
@@ -503,6 +504,7 @@ fn select_ytm_search_candidate(
 
 fn score_ytm_search_candidate(
     renderer: &Value,
+    raw_title: &str,
     norm_t: &str,
     norm_a: &str,
 ) -> Option<(i32, String)> {
@@ -517,6 +519,12 @@ fn score_ytm_search_candidate(
         .iter()
         .filter_map(|run| run.get("text").and_then(Value::as_str))
         .collect::<String>();
+    // A studio reference must be the same edition as the playing track:
+    // an `Extended Spanish` stream must not align to an `Extended English` or
+    // plain studio upload with a different arrangement.
+    if has_edition_mismatch(raw_title, &title) || has_edition_mismatch(&title, raw_title) {
+        return None;
+    }
     let artist = columns
         .iter()
         .skip(1)

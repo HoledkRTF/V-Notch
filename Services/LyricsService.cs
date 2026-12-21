@@ -99,6 +99,8 @@ internal sealed class LyricsService : IDisposable
         string artist,
         int durationSeconds,
         double playbackPositionSec,
+        string sourceAppId,
+        double playbackRate = 1.0,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(videoId) ||
@@ -126,7 +128,9 @@ internal sealed class LyricsService : IDisposable
                         title,
                         artist,
                         durationSeconds,
-                        playbackPositionSec);
+                        playbackPositionSec,
+                        sourceAppId,
+                        playbackRate);
                 }
             },
             id => _pendingAlignJobs[id] = tcs);
@@ -221,6 +225,11 @@ internal sealed class LyricsService : IDisposable
             ? value
             : fallback;
 
+    private static ulong ReadUInt64(JsonElement root, string name, ulong fallback) =>
+        root.TryGetProperty(name, out JsonElement prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetUInt64(out ulong value)
+            ? value
+            : fallback;
+
     private void OnSessionEvent(string kind, JsonElement root)
     {
         if (string.Equals(kind, "audioAlignCompleted", StringComparison.Ordinal))
@@ -239,6 +248,9 @@ internal sealed class LyricsService : IDisposable
             string reason = root.TryGetProperty("reason", out JsonElement reasonProp) && reasonProp.ValueKind == JsonValueKind.String
                 ? reasonProp.GetString() ?? string.Empty
                 : string.Empty;
+            string studioVideoId = root.TryGetProperty("studio_video_id", out JsonElement refProp) && refProp.ValueKind == JsonValueKind.String
+                ? refProp.GetString() ?? string.Empty
+                : string.Empty;
             alignTcs.TrySetResult(new AudioAlignOutcome(
                 ok,
                 ReadDouble(root, "speed", 1.0),
@@ -246,7 +258,10 @@ internal sealed class LyricsService : IDisposable
                 ReadDouble(root, "confidence", 0.0),
                 ReadDouble(root, "shift_sec", 0.0),
                 ReadDouble(root, "playback_position_sec", 0.0),
-                reason));
+                reason,
+                studioVideoId,
+                ReadUInt64(root, "capture_delay_ms", 0),
+                ReadUInt64(root, "first_audible_delay_ms", 0)));
             return;
         }
 
@@ -307,4 +322,7 @@ internal sealed record AudioAlignOutcome(
     double Confidence,
     double ShiftSec,
     double PlaybackPositionSec,
-    string Reason);
+    string Reason,
+    string StudioVideoId = "",
+    ulong CaptureDelayMs = 0,
+    ulong FirstAudibleDelayMs = 0);

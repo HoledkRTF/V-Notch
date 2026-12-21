@@ -287,6 +287,7 @@ public partial class SettingsWindow : Window
         LyricsProviderList.SelectedIndex = 0;
         UpdateLyricsProviderButtonStates();
         BrightenDarkLyricsBackgroundCheck.IsChecked = _settings.BrightenDarkLyricsBackground;
+        EnableLyricExtraTextCheck.IsChecked = _settings.EnableLyricExtraText;
         UpdateLyricsDependentControls(_settings.EnableSpotifyLyrics);
         EnableSpotifyCanvasCheck.IsChecked = _settings.EnableSpotifyCanvas && _settings.AllowOnlineCanvas &&
             SpotifyCanvasConsent.HasAccepted(_settings);
@@ -553,6 +554,8 @@ public partial class SettingsWindow : Window
         LyricsProviderUp.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, Loc.Get("settings.tab.moveUp"));
         LyricsProviderDown.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, Loc.Get("settings.tab.moveDown"));
         BrightenDarkLyricsBackgroundCheck.Content = Loc.Get("settings.brightenDarkLyricsBackground");
+        EnableLyricExtraTextCheck.Content = Loc.Get("settings.lyricExtraText");
+        EnableLyricExtraTextHint.Text = Loc.Get("settings.lyricExtraText.hint");
         if (EnableSpotifyCanvasLabel != null) EnableSpotifyCanvasLabel.Text = Loc.Get("settings.enableSpotifyCanvas");
         if (SpotifyCanvasExperimentalBadge != null) SpotifyCanvasExperimentalBadge.Text = Loc.Get(LocKeyBadgeExperimental);
         EnableSpotifyCanvasHint.Text = Loc.Get("settings.enableSpotifyCanvas.hint");

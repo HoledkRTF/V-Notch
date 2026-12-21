@@ -15,8 +15,8 @@ use vnotch_core::lyrics::{
     extract_megalobiz_lrc, extract_ytm_lyrics_browse_id, extract_ytm_search_video_id,
     generate_search_candidates, lyrics_candidate_matches, lyrics_payload_matches, parse_lyrics,
     parse_musixmatch_macro_payload, parse_musixmatch_richsync_envelope, parse_simpmusic_payload,
-    parse_structured_lyrics_payload, parse_ytm_browse_lyrics, select_catalog_track_id,
-    strip_title_extras,
+    parse_lrclib_lyricsfile, parse_structured_lyrics_payload, parse_ytm_browse_lyrics,
+    select_catalog_track_id, strip_title_extras,
 };
 use vnotch_core::media::youtube::{YoutubeParseKind, parse_youtube_payload};
 
@@ -264,44 +264,62 @@ async fn resolve_structured_or_redirect(
     }
 }
 
+fn binilyrics_lookup_attempts(req: &LyricsFetchRequestJson) -> Vec<(String, String, String)> {
+    let title = strip_title_extras(&req.title, false);
+    let artist = req.artist.trim();
+    let album = req.album.trim();
+    let primary = primary_artist_for_lookup(artist);
+    let mut attempts = vec![(title.clone(), artist.to_owned(), album.to_owned())];
+    let fallback_artist = if primary == artist { artist } else { primary };
+    let needs_fallback = (!album.is_empty() || fallback_artist != artist)
+        && !fallback_artist.is_empty();
+    if needs_fallback {
+        attempts.push((title, fallback_artist.to_owned(), String::new()));
+    }
+    attempts
+}
+
 async fn fetch_binilyrics(client: &Client, req: &LyricsFetchRequestJson) -> ProviderOutcome {
     let dur = req.duration_seconds.max(0).to_string();
-    let title = strip_title_extras(&req.title, false);
-    let Ok(url) = Url::parse_with_params(
-        "https://lyrics-api.binimum.org/",
-        &[
-            ("track", title.as_str()),
-            ("artist", req.artist.trim()),
-            ("album", req.album.trim()),
-            ("duration", dur.as_str()),
-        ],
-    ) else {
-        return ProviderOutcome::Miss;
-    };
-    let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
-        return ProviderOutcome::Cooldown;
-    };
-    let Some(bytes) = maybe else {
-        return ProviderOutcome::Miss;
-    };
-    let root = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-    if let Some(results) = root
-        .as_ref()
-        .and_then(|v| v.get("results"))
-        .and_then(serde_json::Value::as_array)
-    {
-        let Some(target) = choose_binilyrics_url(results, lookup_meta(req)) else {
-            return ProviderOutcome::Miss;
+    for (title, artist, album) in binilyrics_lookup_attempts(req) {
+        let Ok(url) = Url::parse_with_params(
+            "https://lyrics-api.binimum.org/",
+            &[
+                ("track", title.as_str()),
+                ("artist", artist.as_str()),
+                ("album", album.as_str()),
+                ("duration", dur.as_str()),
+            ],
+        ) else {
+            continue;
         };
-        let Ok(target_url) = Url::parse(&target) else {
-            return ProviderOutcome::Miss;
-        };
-        let Ok(Some(ttml)) = get_https_bytes(client, target_url, None, TIMEOUT_FAST).await else {
+        let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
             return ProviderOutcome::Cooldown;
         };
-        return wrap_payload_outcome("BiniLyrics", parse_structured_lyrics_payload(&ttml));
+        let Some(bytes) = maybe else {
+            continue;
+        };
+        let root = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+        if let Some(results) = root
+            .as_ref()
+            .and_then(|v| v.get("results"))
+            .and_then(serde_json::Value::as_array)
+        {
+            let Some(target) = choose_binilyrics_url(results, lookup_meta(req)) else {
+                continue;
+            };
+            let Ok(target_url) = Url::parse(&target) else {
+                continue;
+            };
+            let Ok(Some(ttml)) = get_https_bytes(client, target_url, None, TIMEOUT_FAST).await
+            else {
+                return ProviderOutcome::Cooldown;
+            };
+            return wrap_payload_outcome("BiniLyrics", parse_structured_lyrics_payload(&ttml));
+        }
+        return resolve_structured_or_redirect(client, "BiniLyrics", &bytes, None).await;
     }
-    resolve_structured_or_redirect(client, "BiniLyrics", &bytes, None).await
+    ProviderOutcome::Miss
 }
 
 fn choose_binilyrics_url(
@@ -397,32 +415,129 @@ async fn fetch_betterlyrics(
     }
 }
 
-async fn fetch_qobuzify(client: &Client, ctx: &SharedLookupContext) -> ProviderOutcome {
-    let title = strip_title_extras(&ctx.req.title, false);
-    let url = if ctx.spotify_id.is_empty() {
-        Url::parse_with_params(
-            "https://api.qobuzify.app/v2/track",
-            &[("name", title.as_str()), ("artist", ctx.req.artist.trim())],
-        )
-    } else {
-        Url::parse_with_params(
-            "https://api.qobuzify.app/v2/track",
-            &[("spotifyId", ctx.spotify_id.as_str())],
-        )
-    };
-    let Ok(url) = url else {
+const MAX_UNCOVERED_SECS: i64 = 50;
+
+fn primary_artist_for_lookup(artist: &str) -> &str {
+    let trimmed = artist.trim();
+    if trimmed.is_empty() {
+        return trimmed;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let mut end = trimmed.len();
+    for sep in [",", ";", " featuring ", " feat. ", " feat ", " ft. ", " ft "] {
+        if let Some(pos) = lower.find(sep)
+            && pos > 0
+            && pos < end
+        {
+            end = pos;
+        }
+    }
+    let primary = trimmed[..end].trim();
+    if primary.is_empty() { trimmed } else { primary }
+}
+
+fn lyrics_end_secs(lyrics: &ParsedLyrics) -> f64 {
+    let last_line_end = lyrics.lines.last().map_or(0, |line| {
+        let words = lyrics.line_words(line);
+        words
+            .last()
+            .map_or(line.start_ticks, |word| line.start_ticks.max(word.end_ticks))
+    });
+    let last_word_end = lyrics.words.last().map_or(0, |word| word.end_ticks);
+    last_line_end.max(last_word_end).max(0) as f64 / 10_000_000.0
+}
+
+fn lyrics_span_covers_duration(lyrics: &ParsedLyrics, duration_secs: i64) -> bool {
+    if duration_secs <= 0 {
+        return true;
+    }
+    let end_secs = lyrics_end_secs(lyrics);
+    if end_secs <= 0.0 {
+        return true;
+    }
+    let duration = duration_secs as f64;
+    let uncovered = duration - end_secs;
+    !(uncovered > MAX_UNCOVERED_SECS as f64 && uncovered * 5.0 > duration)
+}
+
+fn qobuzify_parse_and_validate(
+    bytes: &[u8],
+    meta: LyricsLookupMeta<'_>,
+    verify_identity: bool,
+) -> ProviderOutcome {
+    if verify_identity && !lyrics_payload_matches(bytes, meta) {
+        return ProviderOutcome::Miss;
+    }
+    let ProviderPayloadResult::Parsed(tier, lyrics) = parse_structured_lyrics_payload(bytes) else {
         return ProviderOutcome::Miss;
     };
-    let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
-        return ProviderOutcome::Cooldown;
-    };
-    maybe.map_or(ProviderOutcome::Miss, |bytes| {
-        if ctx.spotify_id.is_empty() {
-            wrap_matched_payload("Qobuzify", &bytes, ctx.meta())
-        } else {
-            wrap_payload_outcome("Qobuzify", parse_structured_lyrics_payload(&bytes))
-        }
+    if lyrics.lines.is_empty() || !lyrics_span_covers_duration(&lyrics, meta.duration_secs) {
+        return ProviderOutcome::Miss;
+    }
+    ProviderOutcome::Hit(ProviderHit {
+        tier,
+        entry: LyricsCacheEntry {
+            provider: "Qobuzify".to_owned(),
+            lyrics,
+        },
     })
+}
+
+async fn fetch_qobuzify(client: &Client, ctx: &SharedLookupContext) -> ProviderOutcome {
+    let title = strip_title_extras(&ctx.req.title, false);
+    if !ctx.spotify_id.is_empty() {
+        let Ok(url) = Url::parse_with_params(
+            "https://api.qobuzify.app/v2/track",
+            &[("spotifyId", ctx.spotify_id.as_str())],
+        ) else {
+            return ProviderOutcome::Miss;
+        };
+        let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
+            return ProviderOutcome::Cooldown;
+        };
+        let Some(bytes) = maybe else {
+            return ProviderOutcome::Miss;
+        };
+        return qobuzify_parse_and_validate(&bytes, ctx.meta(), false);
+    }
+
+    let full_artist = ctx.req.artist.trim();
+    let primary_artist = primary_artist_for_lookup(full_artist);
+    let mut artists: Vec<&str> = Vec::new();
+    if !primary_artist.is_empty() {
+        artists.push(primary_artist);
+    }
+    if !full_artist.is_empty() && !full_artist.eq_ignore_ascii_case(primary_artist) {
+        artists.push(full_artist);
+    }
+    if artists.is_empty() {
+        artists.push(full_artist);
+    }
+
+    for artist in artists {
+        let Ok(url) = Url::parse_with_params(
+            "https://api.qobuzify.app/v2/track",
+            &[("name", title.as_str()), ("artist", artist)],
+        ) else {
+            continue;
+        };
+        let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
+            return ProviderOutcome::Cooldown;
+        };
+        let Some(bytes) = maybe else {
+            continue;
+        };
+        let meta = LyricsLookupMeta {
+            title: ctx.req.title.trim(),
+            artist,
+            duration_secs: ctx.req.duration_seconds,
+        };
+        let out = qobuzify_parse_and_validate(&bytes, meta, true);
+        if matches!(out, ProviderOutcome::Hit(_)) {
+            return out;
+        }
+    }
+    ProviderOutcome::Miss
 }
 
 async fn fetch_paxsenix_apple(client: &Client, ctx: &SharedLookupContext) -> ProviderOutcome {
@@ -924,14 +1039,22 @@ async fn fetch_lrclib_exact(
         let Ok(item) = serde_json::from_slice::<serde_json::Value>(&b) else {
             return ProviderOutcome::Miss;
         };
-        pick_best_lrclib_item(
+        let out = pick_best_lrclib_item(
             &[item],
             LyricsLookupMeta {
                 title: &req.title,
                 artist: &req.artist,
                 duration_secs: req.duration_seconds,
             },
-        )
+        );
+        // A single exact hit with squeezed/broken timings falls through to the
+        // search list, which can hold a correctly timed record.
+        let covered = matches!(
+            &out,
+            ProviderOutcome::Hit(hit)
+                if lyrics_span_covers_duration(&hit.entry.lyrics, req.duration_seconds)
+        );
+        if covered { out } else { ProviderOutcome::Miss }
     })
 }
 
@@ -966,32 +1089,69 @@ async fn fetch_lrclib_search(
     )
 }
 
+fn lrclib_parsed_lyrics(item: &serde_json::Value) -> Option<(ParsedLyrics, bool)> {
+    // Word-synced `lyricsfile` data is preferred over `syncedLyrics`: the LRC
+    // of word-synced records is sometimes stale or mismatched.
+    if let Some(parsed) = lrclib_word_sync_lyrics(item) {
+        return Some((parsed, true));
+    }
+    let synced = item
+        .get("syncedLyrics")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.trim().is_empty())?;
+    match parse_structured_lyrics_payload(synced.as_bytes()) {
+        ProviderPayloadResult::Parsed(_, parsed) => Some((parsed, false)),
+        _ => None,
+    }
+}
+
 fn pick_best_lrclib_item(
     items: &[serde_json::Value],
     meta: LyricsLookupMeta<'_>,
 ) -> ProviderOutcome {
-    let mut best: Option<(i64, &str)> = None;
+    // Ranking key (smaller is better): records whose timing spans the track
+    // duration first (skips squeezed/broken timings), then closest duration,
+    // then word-synced `lyricsfile` over plain `syncedLyrics`.
+    let mut best: Option<((bool, i64, i8), ParsedLyrics)> = None;
     for item in items {
         if !lyrics_candidate_matches(item, meta) {
             continue;
         }
-        let Some(synced) = item
-            .get("syncedLyrics")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        else {
+        let Some((parsed, has_words)) = lrclib_parsed_lyrics(item) else {
             continue;
         };
         let Some(diff) = lrclib_duration_diff(item, meta.duration_secs) else {
             continue;
         };
-        if best.is_none_or(|(b_diff, _)| diff < b_diff) {
-            best = Some((diff, synced));
+        let uncovered = !lyrics_span_covers_duration(&parsed, meta.duration_secs);
+        let key = (uncovered, diff, -i8::from(has_words));
+        if best.as_ref().is_none_or(|(best_key, _)| key < *best_key) {
+            best = Some((key, parsed));
         }
     }
-    best.map_or(ProviderOutcome::Miss, |(_, s)| {
-        wrap_payload_outcome("LRCLIB", parse_structured_lyrics_payload(s.as_bytes()))
-    })
+    let Some((_, parsed)) = best else {
+        return ProviderOutcome::Miss;
+    };
+    wrap_parsed_lyrics("LRCLIB", parsed, false)
+}
+
+fn lrclib_word_sync_lyrics(item: &serde_json::Value) -> Option<ParsedLyrics> {
+    let raw = item.get("lyricsfile").and_then(serde_json::Value::as_str)?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    let mut parsed = parse_lrclib_lyricsfile(raw)?;
+    let text_buf = &parsed.text;
+    parsed.lines.retain(|line| {
+        let start = line.utf8_offset as usize;
+        let end = start.saturating_add(line.utf8_len as usize);
+        let text = text_buf.get(start..end).unwrap_or("");
+        !vnotch_core::lyrics::is_credit_header_line(text, line.start_ticks)
+    });
+    if parsed.lines.is_empty() {
+        return None;
+    }
+    Some(parsed)
 }
 
 fn lrclib_duration_diff(item: &serde_json::Value, target_secs: i64) -> Option<i64> {
@@ -1312,6 +1472,38 @@ mod tests {
     }
 
     #[test]
+    fn binilyrics_retries_without_album_and_with_primary_artist_when_needed() {
+        let req = |artist: &str, album: &str| LyricsFetchRequestJson {
+            title: "Idol".to_owned(),
+            artist: artist.to_owned(),
+            album: album.to_owned(),
+            duration_seconds: 213,
+            provider_order: String::new(),
+            spotify_track_id: String::new(),
+            youtube_video_id: String::new(),
+            find_word_timing: true,
+        };
+        assert_eq!(
+            binilyrics_lookup_attempts(&req("YOASOBI", "THE BOOK")),
+            vec![
+                ("Idol".to_owned(), "YOASOBI".to_owned(), "THE BOOK".to_owned()),
+                ("Idol".to_owned(), "YOASOBI".to_owned(), String::new()),
+            ]
+        );
+        assert_eq!(
+            binilyrics_lookup_attempts(&req("Dave, Tems", "")),
+            vec![
+                ("Idol".to_owned(), "Dave, Tems".to_owned(), String::new()),
+                ("Idol".to_owned(), "Dave".to_owned(), String::new()),
+            ]
+        );
+        assert_eq!(
+            binilyrics_lookup_attempts(&req("YOASOBI", "")),
+            vec![("Idol".to_owned(), "YOASOBI".to_owned(), String::new())]
+        );
+    }
+
+    #[test]
     fn lrclib_search_keeps_original_artist_when_query_falls_back_to_title_only() {
         let meta = LyricsLookupMeta {
             title: "NHIEULUC - Remix Version",
@@ -1332,5 +1524,86 @@ mod tests {
         });
         assert!(matches!(pick_best_lrclib_item(&[wrong, right], meta),
             ProviderOutcome::Hit(ref hit) if hit.entry.lyrics.text.contains("Correct lyrics")));
+    }
+
+    #[test]
+    fn lrclib_prefers_word_synced_lyricsfile_over_stale_lrc() {
+        let meta = LyricsLookupMeta {
+            title: "Idol",
+            artist: "YOASOBI",
+            duration_secs: 213,
+        };
+        let lyricsfile = "version: '1.0'\nmetadata:\n  title: Idol\n  artist: YOASOBI\n  duration_ms: 213000\nlines:\n- text: Couldn't beat her smile,\n  start_ms: 550\n  end_ms: 1650\n  words:\n  - text: 'Couldn''t '\n    start_ms: 550\n  - text: 'beat '\n    start_ms: 1123\n  - text: 'her '\n    start_ms: 1326\n  - text: 'smile,'\n    start_ms: 1430\n- text: Last line ends here\n  start_ms: 211000\n  end_ms: 213000\n";
+        let item = serde_json::json!({
+            "trackName": "Idol",
+            "artistName": "YOASOBI",
+            "duration": 213,
+            "hasWordSync": true,
+            "lyricsfile": lyricsfile,
+            "syncedLyrics": "[00:01.00]stale line"
+        });
+        let ProviderOutcome::Hit(hit) = pick_best_lrclib_item(&[item], meta) else {
+            panic!("LRCLIB word-sync hit expected");
+        };
+        assert_eq!(hit.tier, LyricsSyncTier::Word);
+        assert!(hit.entry.lyrics.text.contains("Couldn't beat her smile"));
+        assert!(!hit.entry.lyrics.text.contains("stale line"));
+        assert_eq!(hit.entry.lyrics.line_words(&hit.entry.lyrics.lines[0]).len(), 4);
+    }
+
+    #[test]
+    fn qobuzify_primary_artist_drops_featured_collaborators() {
+        assert_eq!(
+            primary_artist_for_lookup("The Weeknd, Playboi Carti"),
+            "The Weeknd"
+        );
+        assert_eq!(
+            primary_artist_for_lookup("Lady Gaga feat. Bruno Mars"),
+            "Lady Gaga"
+        );
+        assert_eq!(primary_artist_for_lookup("Bôa"), "Bôa");
+        assert_eq!(primary_artist_for_lookup(""), "");
+    }
+
+    #[test]
+    fn qobuzify_rejects_a_remix_timeline_that_does_not_cover_the_track() {
+        let meta = LyricsLookupMeta {
+            title: "Timeless",
+            artist: "The Weeknd, Playboi Carti",
+            duration_secs: 256,
+        };
+        let remix = serde_json::json!({
+            "ok": true,
+            "track": {"name": "Timeless", "artist": meta.artist},
+            "lyrics": {"available": true, "synced": true, "type": "Syllable", "data": {
+                "Type": "Syllable", "StartTime": 23.86, "Content": [{
+                    "Lead": {"StartTime": 23.86, "EndTime": 200.173, "Syllables": [
+                        {"Text": "wrong", "StartTime": 23.86, "EndTime": 200.173}
+                    ]}
+                }]
+            }}
+        });
+        let bytes = serde_json::to_vec(&remix).unwrap();
+        assert!(matches!(
+            qobuzify_parse_and_validate(&bytes, meta, true),
+            ProviderOutcome::Miss
+        ));
+
+        let original = serde_json::json!({
+            "ok": true,
+            "track": {"name": "Timeless", "artist": meta.artist},
+            "lyrics": {"available": true, "synced": true, "type": "Syllable", "data": {
+                "Type": "Syllable", "StartTime": 18.92, "Content": [{
+                    "Lead": {"StartTime": 18.92, "EndTime": 227.958, "Syllables": [
+                        {"Text": "right", "StartTime": 18.92, "EndTime": 227.958}
+                    ]}
+                }]
+            }}
+        });
+        let bytes = serde_json::to_vec(&original).unwrap();
+        assert!(matches!(
+            qobuzify_parse_and_validate(&bytes, meta, true),
+            ProviderOutcome::Hit(_)
+        ));
     }
 }

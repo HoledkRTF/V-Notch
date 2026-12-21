@@ -114,7 +114,9 @@ internal sealed unsafe partial class LyricsSessionSafeHandle : VNotchSafeHandle
         string title,
         string artist,
         int durationSeconds,
-        double playbackPositionSec)
+        double playbackPositionSec,
+        string sourceAppId,
+        double playbackRate = 1.0)
     {
         ObjectDisposedException.ThrowIf(IsClosed || IsInvalid, this);
         byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(new
@@ -125,6 +127,8 @@ internal sealed unsafe partial class LyricsSessionSafeHandle : VNotchSafeHandle
             artist,
             durationSeconds,
             playbackPositionSec,
+            sourceAppId,
+            playbackRate,
         });
 
         bool addedRef = false;

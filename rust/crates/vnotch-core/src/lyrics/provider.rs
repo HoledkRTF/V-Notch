@@ -177,12 +177,77 @@ pub fn classify_sync_tier(
     }
 }
 
-/// Deterministic race arbiter prioritizing `Syllable > Word > Line > Plain`, breaking ties by user rank order.
+/// Match confidence from how well the lyric timing span fits the track duration.
+///
+/// Ordered `Unfit < Unverified < Partial < Verified`. The race arbiter ranks
+/// confidence ahead of sync tier, so a verified line-synced record beats an
+/// unknown-duration or different-cut word/syllable record.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LyricsMatchConfidence {
+    /// Timing ends far before the track: likely a different cut.
+    Unfit = 0,
+    /// Track duration or lyric timing end is unknown; fit cannot be checked.
+    Unverified = 1,
+    /// Timing span fits the track loosely.
+    Partial = 2,
+    /// Timing span ends close to the track duration.
+    Verified = 3,
+}
+
+/// Returns the end time in seconds of the last timed lyric line or word.
+#[must_use]
+pub fn lyrics_timing_end_secs(lyrics: &ParsedLyrics) -> f64 {
+    let last_line_end = lyrics.lines.last().map_or(0, |line| {
+        let words = lyrics.line_words(line);
+        words
+            .last()
+            .map_or(line.start_ticks, |word| line.start_ticks.max(word.end_ticks))
+    });
+    let last_word_end = lyrics.words.last().map_or(0, |word| word.end_ticks);
+    last_line_end.max(last_word_end).max(0) as f64 / 10_000_000.0
+}
+
+/// Grades a lyric candidate against the requested track duration.
+///
+/// Returns `None` only when the lyrics have no lines. A mismatching span is
+/// graded [`LyricsMatchConfidence::Unfit`] so it can still be a last-resort
+/// fallback, but any better-fitting candidate wins over it.
+#[must_use]
+pub fn candidate_match_confidence(
+    lyrics: &ParsedLyrics,
+    duration_secs: i64,
+) -> Option<LyricsMatchConfidence> {
+    if lyrics.lines.is_empty() {
+        return None;
+    }
+    if duration_secs <= 0 {
+        return Some(LyricsMatchConfidence::Unverified);
+    }
+    let end_secs = lyrics_timing_end_secs(lyrics);
+    if end_secs <= 0.0 {
+        return Some(LyricsMatchConfidence::Unverified);
+    }
+    let duration = duration_secs as f64;
+    let uncovered = duration - end_secs;
+    if uncovered > 50.0 && uncovered * 5.0 > duration {
+        return Some(LyricsMatchConfidence::Unfit);
+    }
+    let tolerance = (duration * 0.10).max(12.0);
+    Some(if uncovered.abs() <= tolerance {
+        LyricsMatchConfidence::Verified
+    } else {
+        LyricsMatchConfidence::Partial
+    })
+}
+
+/// Deterministic race arbiter prioritizing `confidence > Syllable > Word > Line > Plain`,
+/// breaking ties by user rank order.
 #[derive(Debug)]
 pub struct LyricsRaceArbiter<T> {
     providers: Vec<LyricsProvider>,
     completed_mask: u32,
-    best: Option<(usize, LyricsSyncTier, T)>,
+    best: Option<(usize, LyricsSyncTier, LyricsMatchConfidence, T)>,
 }
 
 impl<T> LyricsRaceArbiter<T> {
@@ -214,7 +279,20 @@ impl<T> LyricsRaceArbiter<T> {
     }
 
     /// Records completion of `rank_pos`, returning `true` when `hit` became the new best candidate.
+    /// Treats the hit as [`LyricsMatchConfidence::Verified`].
     pub fn record_outcome(&mut self, rank_pos: usize, hit: Option<(LyricsSyncTier, T)>) -> bool {
+        self.record_graded_outcome(rank_pos, LyricsMatchConfidence::Verified, hit)
+    }
+
+    /// Records completion of `rank_pos` with a match-confidence grade.
+    /// A hit replaces the current best when `(confidence, tier)` is higher, or on an
+    /// equal pair when `rank_pos` is lower.
+    pub fn record_graded_outcome(
+        &mut self,
+        rank_pos: usize,
+        confidence: LyricsMatchConfidence,
+        hit: Option<(LyricsSyncTier, T)>,
+    ) -> bool {
         if rank_pos >= self.providers.len() {
             return false;
         }
@@ -222,11 +300,14 @@ impl<T> LyricsRaceArbiter<T> {
         let Some((tier, val)) = hit else {
             return false;
         };
-        let replaces = self.best.as_ref().is_none_or(|&(best_pos, best_tier, _)| {
-            tier > best_tier || (tier == best_tier && rank_pos < best_pos)
-        });
+        let replaces = self.best.as_ref().is_none_or(
+            |&(best_pos, best_tier, best_conf, _)| {
+                (confidence, tier) > (best_conf, best_tier)
+                    || ((confidence, tier) == (best_conf, best_tier) && rank_pos < best_pos)
+            },
+        );
         if replaces {
-            self.best = Some((rank_pos, tier, val));
+            self.best = Some((rank_pos, tier, confidence, val));
         }
         replaces
     }
@@ -234,7 +315,15 @@ impl<T> LyricsRaceArbiter<T> {
     /// Returns a reference to the current best `(tier, value)`.
     #[must_use]
     pub fn best_ref(&self) -> Option<(LyricsSyncTier, &T)> {
-        self.best.as_ref().map(|&(_, tier, ref val)| (tier, val))
+        self.best
+            .as_ref()
+            .map(|&(_, tier, _, ref val)| (tier, val))
+    }
+
+    /// Returns the match confidence of the current best candidate.
+    #[must_use]
+    pub fn best_confidence(&self) -> Option<LyricsMatchConfidence> {
+        self.best.as_ref().map(|&(_, _, conf, _)| conf)
     }
 
     /// Returns `true` if a word- or syllable-synced hit has already been recorded.
@@ -242,7 +331,7 @@ impl<T> LyricsRaceArbiter<T> {
     pub fn has_word_hit(&self) -> bool {
         self.best
             .as_ref()
-            .is_some_and(|&(_, tier, _)| tier >= LyricsSyncTier::Word)
+            .is_some_and(|&(_, tier, _, _)| tier >= LyricsSyncTier::Word)
     }
 
     /// Returns `true` if a syllable-synced hit has already been recorded.
@@ -250,7 +339,7 @@ impl<T> LyricsRaceArbiter<T> {
     pub fn has_syllable_hit(&self) -> bool {
         self.best
             .as_ref()
-            .is_some_and(|&(_, tier, _)| tier == LyricsSyncTier::Syllable)
+            .is_some_and(|&(_, tier, _, _)| tier == LyricsSyncTier::Syllable)
     }
 
     /// Returns `true` when a syllable hit awaits higher-ranked karaoke providers.
@@ -266,9 +355,41 @@ impl<T> LyricsRaceArbiter<T> {
         if total == 0 || self.all_completed(total) {
             return true;
         }
-        let Some(&(best_pos, best_tier, _)) = self.best.as_ref() else {
+        let Some(&(best_pos, best_tier, _, _)) = self.best.as_ref() else {
             return false;
         };
+        self.can_finalize_tier(best_pos, best_tier, word_grace_elapsed)
+    }
+
+    /// Like [`Self::can_finalize_now`], but when `confidence_matters` is set (known track
+    /// duration) and the current best is not [`LyricsMatchConfidence::Verified`], it keeps
+    /// waiting while any provider is pending so a closer duration fit can still win.
+    #[must_use]
+    pub fn can_finalize_with_confidence(
+        &self,
+        word_grace_elapsed: bool,
+        confidence_matters: bool,
+    ) -> bool {
+        let total = self.providers.len();
+        if total == 0 || self.all_completed(total) {
+            return true;
+        }
+        let Some(&(best_pos, best_tier, best_conf, _)) = self.best.as_ref() else {
+            return false;
+        };
+        if confidence_matters && best_conf < LyricsMatchConfidence::Verified {
+            return false;
+        }
+        self.can_finalize_tier(best_pos, best_tier, word_grace_elapsed)
+    }
+
+    fn can_finalize_tier(
+        &self,
+        best_pos: usize,
+        best_tier: LyricsSyncTier,
+        word_grace_elapsed: bool,
+    ) -> bool {
+        let total = self.providers.len();
         match best_tier {
             LyricsSyncTier::Syllable => {
                 word_grace_elapsed
@@ -286,7 +407,7 @@ impl<T> LyricsRaceArbiter<T> {
     /// Consumes the arbiter and returns the winning `(tier, value)`.
     #[must_use]
     pub fn into_best(self) -> Option<(LyricsSyncTier, T)> {
-        self.best.map(|(_, tier, val)| (tier, val))
+        self.best.map(|(_, tier, _, val)| (tier, val))
     }
 
     fn all_completed(&self, total: usize) -> bool {
@@ -590,6 +711,63 @@ mod tests {
         assert!(!fallback.record_outcome(1, None));
         assert!(fallback.can_finalize_now(false));
         assert_eq!(fallback.into_best(), Some((LyricsSyncTier::Word, "word")));
+    }
+
+    #[test]
+    fn match_confidence_grades_span_fit_against_duration() {
+        use crate::lyrics::parser::{LyricFormatKind, parse_lyrics};
+        let timed = |lrc: &str| {
+            parse_lyrics(lrc.as_bytes(), false, LyricFormatKind::Lrc).expect("lrc parses")
+        };
+        let near_end = timed("[05:00.00]end");
+        assert_eq!(
+            candidate_match_confidence(&near_end, 300),
+            Some(LyricsMatchConfidence::Verified)
+        );
+        assert_eq!(
+            candidate_match_confidence(&near_end, 0),
+            Some(LyricsMatchConfidence::Unverified)
+        );
+        let loose = timed("[04:10.00]end");
+        assert_eq!(
+            candidate_match_confidence(&loose, 300),
+            Some(LyricsMatchConfidence::Partial)
+        );
+        let short = timed("[03:00.00]end");
+        assert_eq!(
+            candidate_match_confidence(&short, 300),
+            Some(LyricsMatchConfidence::Unfit)
+        );
+        assert!(LyricsMatchConfidence::Unfit < LyricsMatchConfidence::Unverified);
+        assert!(LyricsMatchConfidence::Unverified < LyricsMatchConfidence::Partial);
+        assert!(LyricsMatchConfidence::Partial < LyricsMatchConfidence::Verified);
+    }
+
+    #[test]
+    fn race_arbiter_ranks_verified_line_above_unfit_syllable_and_waits() {
+        let order = [LyricsProvider::Qobuzify as u8, LyricsProvider::Lrclib as u8];
+        let mut arb = LyricsRaceArbiter::new(&order);
+        assert!(arb.record_graded_outcome(
+            0,
+            LyricsMatchConfidence::Unfit,
+            Some((LyricsSyncTier::Syllable, "qobuzify-unfit")),
+        ));
+        assert_eq!(arb.best_confidence(), Some(LyricsMatchConfidence::Unfit));
+        assert!(!arb.can_finalize_with_confidence(true, true));
+        assert!(arb.record_graded_outcome(
+            1,
+            LyricsMatchConfidence::Verified,
+            Some((LyricsSyncTier::Line, "lrclib-verified")),
+        ));
+        assert_eq!(
+            arb.best_ref().map(|(tier, entry)| (tier, *entry)),
+            Some((LyricsSyncTier::Line, "lrclib-verified"))
+        );
+        assert!(arb.can_finalize_with_confidence(false, true));
+        assert_eq!(
+            arb.into_best(),
+            Some((LyricsSyncTier::Line, "lrclib-verified"))
+        );
     }
 
     #[test]

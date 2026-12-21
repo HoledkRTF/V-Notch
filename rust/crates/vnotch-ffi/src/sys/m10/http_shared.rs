@@ -85,6 +85,12 @@ pub enum MediaEvent {
         confidence: f32,
         /// Video playback position when capture began, in seconds.
         playback_position_sec: f64,
+        /// Studio reference YouTube Music video ID chosen for matching.
+        studio_video_id: String,
+        /// Milliseconds between FFI request entry and first captured PCM callback.
+        capture_delay_ms: u64,
+        /// Milliseconds between FFI request entry and first non-silent PCM sample (`0` if never audible).
+        first_audible_delay_ms: u64,
         /// Failure reason when `ok` is false.
         reason: String,
     },

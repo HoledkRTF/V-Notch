@@ -10,8 +10,9 @@ use serde::Deserialize;
 use vnotch_core::VnCoreError;
 use vnotch_core::foundation::catalog_match::spotify_extract_track_id;
 use vnotch_core::lyrics::{
-    BoundedLruCache, LyricFormatKind, LyricsRaceArbiter, LyricsSyncTier, ParsedLyricLine,
-    ParsedLyrics, classify_sync_tier, normalize_provider_order, parse_lyrics, parse_provider_order,
+    BoundedLruCache, LyricFormatKind, LyricsMatchConfidence, LyricsRaceArbiter, LyricsSyncTier,
+    ParsedLyricLine, ParsedLyrics, candidate_match_confidence, classify_sync_tier,
+    normalize_provider_order, parse_lyrics, parse_provider_order,
 };
 use vnotch_core::media::youtube::{
     YoutubeParseKind, YoutubeSubtitleTrack, is_allowed_caption_base_url, order_subtitle_tracks,
@@ -384,8 +385,10 @@ struct ParallelRaceCoordinator<'a> {
     key: &'a LyricsCacheKey,
     arb: LyricsRaceArbiter<LyricsCacheEntry>,
     word_timing: bool,
+    duration_known: bool,
     previewed: bool,
     word_deadline: Option<tokio::time::Instant>,
+    word_grace_elapsed: bool,
 }
 
 impl<'a> ParallelRaceCoordinator<'a> {
@@ -400,8 +403,10 @@ impl<'a> ParallelRaceCoordinator<'a> {
             key,
             arb: LyricsRaceArbiter::new(order),
             word_timing,
+            duration_known: key.duration_seconds > 0,
             previewed: false,
             word_deadline: None,
+            word_grace_elapsed: false,
         }
     }
 
@@ -413,12 +418,17 @@ impl<'a> ParallelRaceCoordinator<'a> {
     ) -> bool {
         let hit = match out {
             ProviderOutcome::Hit(ProviderHit { mut tier, entry }) => {
-                tier = classify_sync_tier(&entry.lyrics, tier == LyricsSyncTier::Plain)
-                    .map_or(tier, |detected| tier.max(detected));
-                if !self.word_timing && tier >= LyricsSyncTier::Line {
-                    tier = LyricsSyncTier::Syllable;
+                match candidate_match_confidence(&entry.lyrics, self.key.duration_seconds) {
+                    Some(confidence) => {
+                        tier = classify_sync_tier(&entry.lyrics, tier == LyricsSyncTier::Plain)
+                            .map_or(tier, |detected| tier.max(detected));
+                        if !self.word_timing && tier >= LyricsSyncTier::Line {
+                            tier = LyricsSyncTier::Syllable;
+                        }
+                        Some((confidence, tier, entry))
+                    }
+                    None => None,
                 }
-                Some((tier, entry))
             }
             ProviderOutcome::Cooldown => {
                 self.host.mark_cooldown(provider_idx);
@@ -426,15 +436,50 @@ impl<'a> ParallelRaceCoordinator<'a> {
             }
             ProviderOutcome::Miss => None,
         };
-        let upgraded = self.arb.record_outcome(rank_pos, hit);
+        let upgraded = match hit {
+            Some((confidence, tier, entry)) => {
+                self.arb
+                    .record_graded_outcome(rank_pos, confidence, Some((tier, entry)))
+            }
+            None => self.arb.record_graded_outcome(
+                rank_pos,
+                LyricsMatchConfidence::Unverified,
+                None,
+            ),
+        };
         self.maybe_emit_preview(upgraded);
-        if self.arb.should_arm_word_grace() && self.word_deadline.is_none() {
+        if self.arb.should_arm_word_grace()
+            && self.word_deadline.is_none()
+            && !self.word_grace_elapsed
+        {
             self.word_deadline = Some(tokio::time::Instant::now() + WORD_TIEBREAK_GRACE);
         }
-        let grace_done = self
-            .word_deadline
-            .is_some_and(|dl| tokio::time::Instant::now() >= dl);
-        self.arb.can_finalize_now(grace_done)
+        let grace_done = self.word_grace_elapsed
+            || self
+                .word_deadline
+                .is_some_and(|dl| tokio::time::Instant::now() >= dl);
+        self.can_finalize(grace_done)
+    }
+
+    fn can_finalize(&self, grace_done: bool) -> bool {
+        self.arb
+            .can_finalize_with_confidence(grace_done, self.duration_known)
+    }
+
+    fn best_is_preview_worthy(&self) -> bool {
+        !self.duration_known
+            || self.arb.best_confidence() == Some(LyricsMatchConfidence::Verified)
+    }
+
+    fn needs_more_providers(&self) -> bool {
+        if !self.arb.has_syllable_hit() {
+            return true;
+        }
+        self.duration_known
+            && self
+                .arb
+                .best_confidence()
+                .is_some_and(|confidence| confidence < LyricsMatchConfidence::Verified)
     }
 
     fn maybe_emit_preview(&mut self, upgraded: bool) {
@@ -444,7 +489,8 @@ impl<'a> ParallelRaceCoordinator<'a> {
         if let Some((tier, entry)) = self.arb.best_ref()
             && tier >= LyricsSyncTier::Line
             && tier < LyricsSyncTier::Syllable
-            && !self.arb.can_finalize_now(false)
+            && self.best_is_preview_worthy()
+            && !self.can_finalize(false)
         {
             self.previewed = true;
             self.host.notify_lyrics_preview(self.key, entry);
@@ -505,11 +551,13 @@ async fn step_parallel_race(
             false
         }
         () = sleep_until_some(grace_at), if grace_at.is_some() => {
-            coord.arb.can_finalize_now(true)
+            coord.word_grace_elapsed = true;
+            coord.word_deadline = None;
+            coord.can_finalize(true)
         }
         () = tokio::time::sleep_until(wave2_at), if !*wave2_spawned => {
             *wave2_spawned = true;
-            if !coord.arb.has_syllable_hit() {
+            if coord.needs_more_providers() {
                 spawn_provider_range(set, order, wave1_end..order.len(), ctx);
             }
             false
@@ -756,6 +804,56 @@ mod tests {
                 .best_ref()
                 .map(|(tier, entry)| (tier, entry.provider.as_str())),
             Some((LyricsSyncTier::Syllable, "syllable"))
+        );
+    }
+
+    #[test]
+    fn verified_line_beats_partial_syllable_and_waits_for_pending_provider() {
+        let req = LyricsFetchRequestJson {
+            title: "Song".to_owned(),
+            artist: String::new(),
+            album: String::new(),
+            duration_seconds: 300,
+            provider_order: String::new(),
+            spotify_track_id: String::new(),
+            youtube_video_id: String::new(),
+            find_word_timing: true,
+        };
+        let host = LyricsSessionHost::new(0, 4);
+        let key = build_cache_key(&req);
+        let partial_syllable = parse_lyrics(
+            b"[04:10.00]<04:10.00>sun<04:10.50>shine",
+            false,
+            LyricFormatKind::Lrc,
+        )
+        .unwrap();
+        let verified_line =
+            parse_lyrics(b"[05:00.00]end here", false, LyricFormatKind::Lrc).unwrap();
+        let mut coordinator = ParallelRaceCoordinator::new(&host, &key, &[16, 13], true);
+        assert!(!coordinator.handle_task_done(
+            0,
+            16,
+            word_hit("qobuzify-partial", partial_syllable),
+        ));
+        assert_eq!(
+            coordinator.arb.best_ref().map(|(tier, entry)| (tier, entry.provider.as_str())),
+            Some((LyricsSyncTier::Syllable, "qobuzify-partial"))
+        );
+        assert!(!coordinator.previewed);
+        assert!(coordinator.handle_task_done(
+            1,
+            13,
+            ProviderOutcome::Hit(ProviderHit {
+                tier: LyricsSyncTier::Line,
+                entry: LyricsCacheEntry {
+                    provider: "lrclib-verified".to_owned(),
+                    lyrics: verified_line,
+                },
+            }),
+        ));
+        assert_eq!(
+            coordinator.arb.best_ref().map(|(tier, entry)| (tier, entry.provider.as_str())),
+            Some((LyricsSyncTier::Line, "lrclib-verified"))
         );
     }
 

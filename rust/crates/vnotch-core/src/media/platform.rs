@@ -347,6 +347,21 @@ pub fn is_known_browser_process(process_name: &str) -> bool {
     KNOWN_BROWSER_PROCESSES.contains(&cleaned)
 }
 
+/// Returns `true` for Firefox and Firefox-based browser process names.
+#[must_use]
+pub fn is_gecko_browser_process(process_name: &str) -> bool {
+    let trimmed = process_name.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let cleaned = lower.strip_suffix(".exe").unwrap_or(&lower);
+    matches!(
+        cleaned,
+        "firefox" | "zen" | "waterfox" | "floorp" | "librewolf"
+    )
+}
+
 /// Classifies a platform from an SMTC `SourceAppUserModelId` (`PlatformDetector.DetectFromAppId`).
 #[must_use]
 pub fn detect_from_app_id(app_id: &str) -> MediaPlatform {
@@ -1048,6 +1063,9 @@ mod tests {
 
         assert!(is_pip_title("Picture-in-Picture"));
         assert!(is_known_browser_process("msedge"));
+        assert!(is_gecko_browser_process("zen.exe"));
+        assert!(is_gecko_browser_process("firefox"));
+        assert!(!is_gecko_browser_process("chrome.exe"));
         assert!(matches_platform_title("Song - YouTube - Chrome"));
     }
 

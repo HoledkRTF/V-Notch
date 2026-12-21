@@ -413,23 +413,86 @@ internal static unsafe partial class M10Native
             ? textProp.GetString() ?? string.Empty
             : string.Empty;
 
+        string auxText = lyricsElement.TryGetProperty("aux_text", out var auxProp) && auxProp.ValueKind == JsonValueKind.String
+            ? auxProp.GetString() ?? string.Empty
+            : string.Empty;
+
         var lines = ReadLinePodsFromJson(lyricsElement);
         var words = ReadWordPodsFromJson(lyricsElement);
+        var aux = ReadAuxPodsFromJson(lyricsElement);
+        var secondary = BuildLineAux(lines.Length, aux, auxText);
         if (text.Length == 0)
         {
-            return BuildLyricLines(lines, words, []);
+            return BuildLyricLines(lines, words, [], secondary);
         }
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(text.Length));
         try
         {
             int written = Encoding.UTF8.GetBytes(text, rented);
-            return BuildLyricLines(lines, words, rented.AsSpan(0, written));
+            return BuildLyricLines(lines, words, rented.AsSpan(0, written), secondary);
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    private readonly record struct VnLyricAuxPod(int Line, int Kind, int Utf8Offset, int Utf8Len);
+
+    private static VnLyricAuxPod[] ReadAuxPodsFromJson(JsonElement root)
+    {
+        if (!root.TryGetProperty("aux", out var arr) || arr.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var aux = new VnLyricAuxPod[arr.GetArrayLength()];
+        int i = 0;
+        foreach (var item in arr.EnumerateArray())
+        {
+            aux[i++] = new VnLyricAuxPod(
+                item.TryGetProperty("line", out var lineProp) ? lineProp.GetInt32() : -1,
+                item.TryGetProperty("kind", out var kindProp) ? kindProp.GetInt32() : -1,
+                item.TryGetProperty("utf8_offset", out var offProp) ? offProp.GetInt32() : -1,
+                item.TryGetProperty("utf8_len", out var lenProp) ? lenProp.GetInt32() : -1);
+        }
+
+        return aux;
+    }
+
+    private static (string? Translation, string? Romanization, string? Background)[] BuildLineAux(
+        int lineCount,
+        VnLyricAuxPod[] aux,
+        string auxText)
+    {
+        var result = new (string? Translation, string? Romanization, string? Background)[lineCount];
+        if (lineCount == 0 || aux.Length == 0 || auxText.Length == 0)
+        {
+            return result;
+        }
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(auxText);
+        foreach (VnLyricAuxPod pod in aux)
+        {
+            if (pod.Line < 0 || pod.Line >= lineCount || pod.Utf8Offset < 0 || pod.Utf8Len <= 0
+                || pod.Utf8Offset + pod.Utf8Len > utf8.Length)
+            {
+                continue;
+            }
+
+            string value = Encoding.UTF8.GetString(utf8, pod.Utf8Offset, pod.Utf8Len);
+            (string? Translation, string? Romanization, string? Background) current = result[pod.Line];
+            result[pod.Line] = pod.Kind switch
+            {
+                0 => (value, current.Romanization, current.Background),
+                1 => (current.Translation, value, current.Background),
+                2 => (current.Translation, current.Romanization, value),
+                _ => current,
+            };
+        }
+
+        return result;
     }
 
     private static VnLyricLinePod[] ReadLinePodsFromJson(JsonElement root)
@@ -482,7 +545,8 @@ internal static unsafe partial class M10Native
     private static List<LyricLine> BuildLyricLines(
         VnLyricLinePod[] lines,
         VnLyricWordPod[] words,
-        ReadOnlySpan<byte> textUtf8)
+        ReadOnlySpan<byte> textUtf8,
+        (string? Translation, string? Romanization, string? Background)[]? secondary = null)
     {
         var result = new List<LyricLine>(lines.Length);
         for (int i = 0; i < lines.Length; i++)
@@ -496,7 +560,14 @@ internal static unsafe partial class M10Native
             ReadOnlySpan<byte> lineUtf8 = textUtf8.Slice(line.Utf8Offset, line.Utf8Len);
             string lineText = Encoding.UTF8.GetString(lineUtf8);
             LyricWord[]? lineWords = BuildLineWords(lineUtf8, words, line.WordOffset, line.WordCount);
-            result.Add(new LyricLine(TimeSpan.FromTicks(line.StartTicks), lineText, lineWords));
+            var extra = secondary != null && i < secondary.Length ? secondary[i] : default;
+            result.Add(new LyricLine(
+                TimeSpan.FromTicks(line.StartTicks),
+                lineText,
+                lineWords,
+                extra.Translation,
+                extra.Romanization,
+                extra.Background));
         }
 
         return result;

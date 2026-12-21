@@ -160,6 +160,7 @@ struct ReconcileState {
     last_url_key: String,
     last_url_title: String,
     last_youtube_id: String,
+    last_url_scan_utc: i64,
     media_props_seq: u64,
 }
 
@@ -639,7 +640,7 @@ impl MediaEngineHost {
             now_ticks,
         );
         let is_pinned = self.update_pin_on_winner(winner, &clean_title);
-        let yt_id = self.resolve_youtube_video_id(winner, (plat, &clean_title), windows);
+        let yt_id = self.resolve_youtube_video_id(winner, (plat, &clean_title), windows, now_ticks);
         let is_pip = windows.iter().any(|w| is_pip_title(&w.title));
         let mut snap = build_winner_snapshot(
             winner,
@@ -711,6 +712,7 @@ impl MediaEngineHost {
         winner: &SmtcRawSession,
         (plat, clean_title): (MediaPlatform, &str),
         windows: &[VisibleWindowInfo],
+        now_ticks: i64,
     ) -> String {
         if let Some(id) = extract_youtube_video_id_with_mode(&winner.album, 2)
             .or_else(|| extract_youtube_video_id_with_mode(&winner.title, 2))
@@ -725,7 +727,13 @@ impl MediaEngineHost {
         {
             let rec = self.reconcile.lock();
             if rec.last_url_key == winner.session_key && rec.last_url_title == clean_title {
-                return rec.last_youtube_id.clone();
+                if !rec.last_youtube_id.is_empty() {
+                    return rec.last_youtube_id.clone();
+                }
+                // Retry a failed scan after a short delay, for example while a tab is loading.
+                if now_ticks.saturating_sub(rec.last_url_scan_utc) < 2 * TICKS_PER_SECOND {
+                    return String::new();
+                }
             }
         }
         let found = inspect_browser_youtube_id(windows);
@@ -733,6 +741,7 @@ impl MediaEngineHost {
         rec.last_url_key.clone_from(&winner.session_key);
         clean_title.clone_into(&mut rec.last_url_title);
         rec.last_youtube_id.clone_from(&found);
+        rec.last_url_scan_utc = now_ticks;
         found
     }
 
@@ -1182,7 +1191,7 @@ fn inspect_browser_youtube_id(windows: &[VisibleWindowInfo]) -> String {
         if !vnotch_core::media::platform::is_known_browser_process(&w.process_name) {
             continue;
         }
-        let firefox = w.process_name.eq_ignore_ascii_case("firefox");
+        let firefox = vnotch_core::media::platform::is_gecko_browser_process(&w.process_name);
         if let Some(res) = super::window_scan::scan_browser_chrome(w.hwnd, firefox) {
             if let Some(id) = extract_youtube_video_id_with_mode(&res.url, 2)
                 .or_else(|| extract_youtube_video_id_with_mode(&res.address, 2))
@@ -1586,6 +1595,42 @@ mod tests {
         assert_eq!(host.snapshot.read().position_ticks, dur);
         let frame = host.progress_tick(t0 + TICKS_PER_SECOND);
         assert_eq!(frame.position_ticks, dur);
+    }
+
+    #[test]
+    fn browser_youtube_id_lookup_retries_after_an_empty_scan() {
+        let host = MediaEngineHost::new(0, br#"{"enableBrowserUrlInspection":true}"#);
+        assert!(host.is_ok());
+        let Ok(host) = host else { return };
+        let t0 = 638_700_000_000_000_000_i64;
+        let mut winner = mk_raw("zen.exe|1", 30, 256, 0);
+        winner.source_app_id = "zen.exe".into();
+        winner.title = "Timeless".into();
+
+        assert!(host
+            .resolve_youtube_video_id(&winner, (MediaPlatform::Browser, "Timeless"), &[], t0)
+            .is_empty());
+        assert_eq!(host.reconcile.lock().last_url_scan_utc, t0);
+
+        assert!(host
+            .resolve_youtube_video_id(
+                &winner,
+                (MediaPlatform::Browser, "Timeless"),
+                &[],
+                t0 + TICKS_PER_SECOND
+            )
+            .is_empty());
+        assert_eq!(host.reconcile.lock().last_url_scan_utc, t0);
+
+        assert!(host
+            .resolve_youtube_video_id(
+                &winner,
+                (MediaPlatform::Browser, "Timeless"),
+                &[],
+                t0 + 3 * TICKS_PER_SECOND
+            )
+            .is_empty());
+        assert_eq!(host.reconcile.lock().last_url_scan_utc, t0 + 3 * TICKS_PER_SECOND);
     }
 }
 

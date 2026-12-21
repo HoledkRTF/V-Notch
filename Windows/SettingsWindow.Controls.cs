@@ -172,6 +172,12 @@ public partial class SettingsWindow
         PushLivePreview();
     }
 
+    private void EnableLyricExtraTextCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings) return;
+        PushLivePreview();
+    }
+
     private void EnableSpotifyCanvasCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_isLoadingSettings || _isUpdatingSpotifyCanvasOptIn) return;
@@ -296,6 +302,8 @@ public partial class SettingsWindow
     {
         AnimateDependentElement(LyricsProviderPanel, lyricsEnabled, 0.45, animate);
         AnimateDependentElement(BrightenDarkLyricsBackgroundCheck, lyricsEnabled, 0.45, animate);
+        AnimateDependentElement(EnableLyricExtraTextCheck, lyricsEnabled, 0.45, animate);
+        AnimateDependentElement(EnableLyricExtraTextHint, lyricsEnabled, 0.45, animate);
         AnimateDependentElement(DarkOverlayLabel, lyricsEnabled, 0.45, animate);
         AnimateDependentElement(DarkOverlayHint, lyricsEnabled, 0.45, animate);
         AnimateDependentElement(BlurDarkOverlaySlider, lyricsEnabled, 0.45, animate);

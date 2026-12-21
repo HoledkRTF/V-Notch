@@ -95,6 +95,26 @@ pub struct ParsedLyricLine {
     pub word_count: u32,
 }
 
+/// Secondary text kind: a translated line.
+pub const AUX_KIND_TRANSLATION: u8 = 0;
+/// Secondary text kind: a romanized line.
+pub const AUX_KIND_ROMANIZATION: u8 = 1;
+/// Secondary text kind: background vocals.
+pub const AUX_KIND_BACKGROUND: u8 = 2;
+
+/// A secondary text run attached to a lyric line (translation, romanization, background vocals).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedLyricAux {
+    /// Index into [`ParsedLyrics::lines`].
+    pub line: u32,
+    /// One of [`AUX_KIND_TRANSLATION`], [`AUX_KIND_ROMANIZATION`], [`AUX_KIND_BACKGROUND`].
+    pub kind: u8,
+    /// UTF-8 byte offset into [`ParsedLyrics::aux_text`].
+    pub utf8_offset: u32,
+    /// UTF-8 byte length into [`ParsedLyrics::aux_text`].
+    pub utf8_len: u32,
+}
+
 /// Owned, sorted lyrics parse output ready for `postcard` serialization or FFI projection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParsedLyrics {
@@ -104,6 +124,12 @@ pub struct ParsedLyrics {
     pub words: Vec<ParsedLyricWord>,
     /// Concatenated UTF-8 text buffer referenced by [`ParsedLyricLine`].
     pub text: String,
+    /// Concatenated secondary text buffer (translations, romanization, background vocals).
+    #[serde(default)]
+    pub aux_text: String,
+    /// Secondary text runs referencing [`ParsedLyrics::lines`] and [`ParsedLyrics::aux_text`].
+    #[serde(default)]
+    pub aux: Vec<ParsedLyricAux>,
 }
 
 #[inline]
@@ -130,6 +156,18 @@ impl ParsedLyrics {
         let start = line.word_offset as usize;
         let end = start.saturating_add(line.word_count as usize);
         self.words.get(start..end).unwrap_or(&[])
+    }
+
+    /// Returns the secondary text of `kind` attached to the line at `line_index`.
+    #[must_use]
+    pub fn line_aux(&self, line_index: usize, kind: u8) -> Option<&str> {
+        let aux = self
+            .aux
+            .iter()
+            .find(|a| a.line as usize == line_index && a.kind == kind)?;
+        let start = aux.utf8_offset as usize;
+        let end = start.checked_add(aux.utf8_len as usize)?;
+        self.aux_text.get(start..end)
     }
 
     fn push_line(&mut self, time_ticks: i64, label: &str, words: &[ParsedLyricWord]) {
@@ -966,6 +1004,8 @@ struct XmlFrame {
     content: bool,
     preserve: bool,
     span: bool,
+    /// TTML `ttm:role` of this element: 0 plain, 1 translation, 2 romanization, 3 background.
+    role: u8,
     has_begin: bool,
     has_end: bool,
     begin_valid: bool,
@@ -984,6 +1024,17 @@ struct XmlParseState {
     frames: [XmlFrame; MAX_XML_DEPTH + 1],
     text: String,
     text_utf16_len: usize,
+    /// Secondary text collected for the current cue, indexed by `role - 1`.
+    aux: [String; 3],
+    /// `lrc.red` head metadata: `(line key, kind, text)` where kind 0 is translation and 1 is romanization.
+    meta_aux: Vec<(String, u8, String)>,
+    /// Active `lrc.red` metadata section: 0 none, 1 `<translations>`, 2 `<transliterations>`.
+    meta_section: u8,
+    meta_section_depth: Option<usize>,
+    /// Depth of the `<text for="...">` element whose text is being captured.
+    meta_text_depth: Option<usize>,
+    meta_text_key: String,
+    meta_text_buf: String,
     words: Vec<ParsedLyricWord>,
     mode: XmlMode,
     root_valid: bool,
@@ -1003,6 +1054,13 @@ impl XmlParseState {
             frames: [XmlFrame::default(); MAX_XML_DEPTH + 1],
             text: String::with_capacity(128),
             text_utf16_len: 0,
+            aux: Default::default(),
+            meta_aux: Vec::new(),
+            meta_section: 0,
+            meta_section_depth: None,
+            meta_text_depth: None,
+            meta_text_key: String::new(),
+            meta_text_buf: String::new(),
             words: Vec::with_capacity(16),
             mode,
             root_valid: mode == XmlMode::Youtube,
@@ -1018,6 +1076,19 @@ impl XmlParseState {
     }
 
     fn close_depth(&mut self, depth: usize, output: &mut ParsedLyrics) {
+        if self.meta_text_depth == Some(depth) {
+            self.meta_text_depth = None;
+            let text = std::mem::take(&mut self.meta_text_buf);
+            let key = std::mem::take(&mut self.meta_text_key);
+            if !key.is_empty() && !text.trim().is_empty() {
+                let kind = self.meta_section.saturating_sub(1);
+                self.meta_aux.push((key, kind, text));
+            }
+        }
+        if self.meta_section_depth == Some(depth) {
+            self.meta_section_depth = None;
+            self.meta_section = 0;
+        }
         let frame = self.frames[depth];
         if self.mode == XmlMode::Amll {
             self.maybe_push_span_word(frame);
@@ -1034,6 +1105,7 @@ impl XmlParseState {
     fn maybe_push_span_word(&mut self, frame: XmlFrame) {
         let ready = self.in_cue
             && frame.span
+            && frame.role == 0
             && frame.content
             && self.words.len() == frame.words_idx
             && self.text.len() > frame.offset
@@ -1066,13 +1138,55 @@ impl XmlParseState {
             } else {
                 &[]
             };
+            let line_index = output.lines.len();
             output.push_line(self.line_begin, &self.text, slice);
+            if output.lines.len() > line_index {
+                self.push_aux_runs(output, line_index);
+            }
+            self.aux = Default::default();
             return;
         }
         let normalized = normalize_cue_text(&self.text, true);
         if !normalized.is_empty() {
             output.push_line(self.line_begin, &normalized, &[]);
         }
+    }
+
+    /// Copies the collected translation, romanization, and background runs for
+    /// `line_index` into the output and clears them for the next cue.
+    fn push_aux_runs(&mut self, output: &mut ParsedLyrics, line_index: usize) {
+        for (slot, kind) in self.aux.iter().zip(0u8..) {
+            let label = slot.trim();
+            if label.is_empty() {
+                continue;
+            }
+            let utf8_offset = u32::try_from(output.aux_text.len()).unwrap_or(u32::MAX);
+            let Ok(utf8_len) = u32::try_from(label.len()) else {
+                continue;
+            };
+            let Ok(line) = u32::try_from(line_index) else {
+                continue;
+            };
+            output.aux_text.push_str(label);
+            output.aux.push(ParsedLyricAux {
+                line,
+                kind,
+                utf8_offset,
+                utf8_len,
+            });
+        }
+    }
+
+    fn push_meta_text(&mut self, value: &str) -> bool {
+        if self.meta_text_depth.is_none() {
+            return false;
+        }
+        if utf16_unit_len(&self.meta_text_buf) + utf16_unit_len(value)
+            <= MAX_LINE_UTF16_UNITS
+        {
+            self.meta_text_buf.push_str(value);
+        }
+        true
     }
 
     fn push_cue_text(&mut self, value: &str, depth: usize) {
@@ -1084,6 +1198,14 @@ impl XmlParseState {
             && (!parent.content
                 || (!parent.preserve && value.trim().is_empty() && value.contains(['\r', '\n'])))
         {
+            return;
+        }
+        if self.mode == XmlMode::Amll && parent.role > 0 {
+            let slot = &mut self.aux[usize::from(parent.role) - 1];
+            if utf16_unit_len(slot) + utf16_unit_len(value) > MAX_LINE_UTF16_UNITS {
+                return;
+            }
+            slot.push_str(value);
             return;
         }
         let add_len = utf16_unit_len(value);
@@ -1159,7 +1281,10 @@ fn dispatch_entity_ref(
     let entity = decoded.map_err(|err| VnCoreError::Failure(format!("XML entity error: {err}")))?;
     if let Some(ch) = resolve_xml_entity(&entity) {
         let mut tmp = [0u8; 4];
-        state.push_cue_text(ch.encode_utf8(&mut tmp), state.nesting);
+        let text = ch.encode_utf8(&mut tmp);
+        if !state.push_meta_text(text) {
+            state.push_cue_text(text, state.nesting);
+        }
     }
     Ok(())
 }
@@ -1169,7 +1294,9 @@ fn dispatch_text_event(
     state: &mut XmlParseState,
 ) -> Result<(), VnCoreError> {
     let text = decoded.map_err(|err| VnCoreError::Failure(format!("XML text error: {err}")))?;
-    state.push_cue_text(&text, state.nesting);
+    if !state.push_meta_text(&text) {
+        state.push_cue_text(&text, state.nesting);
+    }
     Ok(())
 }
 
@@ -1248,12 +1375,18 @@ fn handle_xml_element(
     let mut frame = XmlFrame {
         content: state.in_cue && ctx.depth > 0 && state.frames[ctx.depth - 1].content && span,
         preserve: ctx.depth > 0 && state.frames[ctx.depth - 1].preserve,
+        role: if ctx.depth > 0 {
+            state.frames[ctx.depth - 1].role
+        } else {
+            0
+        },
         span,
         offset: state.text.len(),
         words_idx: state.words.len(),
         ..XmlFrame::default()
     };
     let summary = parse_xml_attributes(ctx.resolver, ctx.e, state.mode, &mut frame)?;
+    apply_lrc_meta_open(tag, ctx.depth, &summary, state);
     apply_xml_element_state(state, &mut frame, ctx.depth, (role, summary));
     state.frames[ctx.depth] = frame;
     if ctx.tag_kind == XmlTagKind::Empty {
@@ -1294,6 +1427,10 @@ fn apply_xml_element_state(
                 state.line_end = frame.end;
                 state.text.clear();
                 state.text_utf16_len = 0;
+                state.aux = Default::default();
+                if summary.lrc_key_len > 0 {
+                    attach_lrc_meta_aux(state, summary);
+                }
                 state.words.clear();
                 state.words_valid = true;
                 frame.content = true;
@@ -1314,6 +1451,64 @@ struct XmlAttrSummary {
     has_seconds: bool,
     ms: i64,
     sec: f64,
+    /// `lrc:key` line key from a `lrc.red` TTML `<p>` element.
+    lrc_key: [u8; 8],
+    lrc_key_len: u8,
+    /// `for` line key from a `lrc.red` TTML `<text>` element.
+    for_key: [u8; 8],
+    for_key_len: u8,
+}
+
+fn copy_short_key(value: &str, dst: &mut [u8; 8], len: &mut u8) {
+    let bytes = value.trim().as_bytes();
+    if !bytes.is_empty() && bytes.len() <= dst.len() {
+        dst[..bytes.len()].copy_from_slice(bytes);
+        *len = u8::try_from(bytes.len()).unwrap_or(0);
+    }
+}
+
+fn apply_lrc_meta_open(
+    tag: &[u8],
+    depth: usize,
+    summary: &XmlAttrSummary,
+    state: &mut XmlParseState,
+) {
+    if state.mode != XmlMode::Amll || state.in_body {
+        return;
+    }
+    match tag {
+        b"translations" => {
+            state.meta_section = 1;
+            state.meta_section_depth = Some(depth);
+        }
+        b"transliterations" => {
+            state.meta_section = 2;
+            state.meta_section_depth = Some(depth);
+        }
+        b"text" if state.meta_section > 0 && summary.for_key_len > 0 => {
+            let len = usize::from(summary.for_key_len);
+            state.meta_text_key =
+                String::from_utf8_lossy(&summary.for_key[..len]).into_owned();
+            state.meta_text_buf.clear();
+            state.meta_text_depth = Some(depth);
+        }
+        _ => {}
+    }
+}
+
+fn attach_lrc_meta_aux(state: &mut XmlParseState, summary: XmlAttrSummary) {
+    let len = usize::from(summary.lrc_key_len);
+    let Ok(key) = std::str::from_utf8(&summary.lrc_key[..len]) else {
+        return;
+    };
+    for (entry_key, kind, text) in &state.meta_aux {
+        if entry_key == key
+            && let Some(slot) = state.aux.get_mut(usize::from(*kind))
+            && slot.is_empty()
+        {
+            slot.clone_from(text);
+        }
+    }
 }
 
 fn parse_xml_attributes(
@@ -1365,10 +1560,22 @@ fn apply_xml_attr(
             frame.preserve = true;
         }
         (ResolveResult::Bound(ns), b"role") if ns.as_ref() == NS_TTML_META => {
-            summary.suppressed = matches!(value, "x-translation" | "x-roman" | "x-bg");
+            // Secondary runs are kept: they are shown as extra text, never as karaoke words.
+            frame.role = match value {
+                "x-translation" => 1,
+                "x-roman" => 2,
+                "x-bg" => 3,
+                _ => 0,
+            };
         }
         (ResolveResult::Unbound, b"t" | b"start") if mode == XmlMode::Youtube => {
             apply_youtube_attr(name, value, summary);
+        }
+        (_, b"key") if mode == XmlMode::Amll && summary.lrc_key_len == 0 => {
+            copy_short_key(value, &mut summary.lrc_key, &mut summary.lrc_key_len);
+        }
+        (ResolveResult::Unbound, b"for") if mode == XmlMode::Amll && summary.for_key_len == 0 => {
+            copy_short_key(value, &mut summary.for_key, &mut summary.for_key_len);
         }
         _ => {}
     }
@@ -1518,12 +1725,61 @@ mod tests {
         assert_eq!(parsed_ttml.lines.len(), 1);
         assert_eq!(parsed_ttml.line_text(&parsed_ttml.lines[0]), "Hello world");
         assert_eq!(parsed_ttml.line_words(&parsed_ttml.lines[0]).len(), 2);
+        assert_eq!(
+            parsed_ttml.line_aux(0, AUX_KIND_TRANSLATION),
+            Some("Ignored")
+        );
 
         assert!(parse_lyrics(b"<tt><body><p>unclosed", false, LyricFormatKind::Ttml).is_err());
 
         let (plain, words) = parse_enhanced(20_000_000, "Plain text");
         assert_eq!(plain, "Plain text");
         assert_eq!(words, []);
+    }
+
+    #[test]
+    fn ttml_lrcred_metadata_translations_and_transliterations_attach_by_line_key() {
+        let ttml = br#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:lrc="http://lrc.red/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><sourceMetadata xmlns="http://lrc.red/lyric-ttml-internal"><translations><translation type="subtitle" xml:lang="en-US"><text for="L1">Tell me how it works</text><text for="L2">Who is inside me</text></translation></translations><transliterations><transliteration xml:lang="ja-Latn"><text for="L1"><span begin="0.5" end="1.0" xmlns="http://www.w3.org/ns/ttml">oshi</span><span begin="1.0" end="1.5" xmlns="http://www.w3.org/ns/ttml">ete</span></text></transliteration></transliterations></sourceMetadata></metadata></head><body dur="3:00.000"><div begin="0.5" end="5.0"><p begin="0.5" end="2.0" lrc:key="L1"><span begin="0.5" end="1.0">Oshiete</span><span begin="1.0" end="2.0"> yo</span></p><p begin="2.5" end="4.0" lrc:key="L2">Dare ga iru no</p><p begin="4.2" end="4.8">La la</p></div></body></tt>"#;
+        let parsed = parse_lyrics(ttml, false, LyricFormatKind::Ttml).unwrap();
+        assert_eq!(parsed.lines.len(), 3);
+        assert_eq!(parsed.line_text(&parsed.lines[0]), "Oshiete yo");
+        assert_eq!(
+            parsed.line_aux(0, AUX_KIND_TRANSLATION),
+            Some("Tell me how it works")
+        );
+        assert_eq!(
+            parsed.line_aux(0, AUX_KIND_ROMANIZATION),
+            Some("oshiete")
+        );
+        assert_eq!(
+            parsed.line_aux(1, AUX_KIND_TRANSLATION),
+            Some("Who is inside me")
+        );
+        assert_eq!(parsed.line_aux(1, AUX_KIND_ROMANIZATION), None);
+        assert_eq!(parsed.line_aux(2, AUX_KIND_TRANSLATION), None);
+    }
+
+    #[test]
+    fn ttml_keeps_translation_romanization_and_background_runs() {
+        let ttml = br#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div><p begin="00:02.000" end="00:05.000"><span begin="00:02.000" end="00:03.000">Hola </span><span begin="00:03.000" end="00:05.000">mundo</span><span ttm:role="x-translation">Hello world</span><span ttm:role="x-roman">OH-lah MOON-doh</span><span ttm:role="x-bg">(ooh)</span></p><p begin="00:06.000" end="00:08.000">Sin extras</p></div></body></tt>"#;
+        let parsed = parse_lyrics(ttml, false, LyricFormatKind::Ttml).unwrap();
+        assert_eq!(parsed.lines.len(), 2);
+        assert_eq!(parsed.line_text(&parsed.lines[0]), "Hola mundo");
+        assert_eq!(parsed.line_words(&parsed.lines[0]).len(), 2);
+        assert_eq!(
+            parsed.line_aux(0, AUX_KIND_TRANSLATION),
+            Some("Hello world")
+        );
+        assert_eq!(
+            parsed.line_aux(0, AUX_KIND_ROMANIZATION),
+            Some("OH-lah MOON-doh")
+        );
+        assert_eq!(parsed.line_aux(0, AUX_KIND_BACKGROUND), Some("(ooh)"));
+        // Secondary runs never become karaoke words or main text.
+        assert_eq!(parsed.line_words(&parsed.lines[0]).len(), 2);
+        assert!(!parsed.text.contains("Hello world"));
+        // Runs belong to their own line only.
+        assert_eq!(parsed.line_aux(1, AUX_KIND_TRANSLATION), None);
     }
 
     #[test]

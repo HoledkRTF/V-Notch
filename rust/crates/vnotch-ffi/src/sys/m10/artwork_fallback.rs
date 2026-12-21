@@ -88,7 +88,7 @@ fn scan_browser_media_urls(uia: &StaUiaWorker) -> (Option<String>, Option<String
     let windows = uia.scan_visible_windows();
     let mut sc_found = None;
     for w in &windows {
-        let firefox = w.process_name.eq_ignore_ascii_case("firefox");
+        let firefox = vnotch_core::media::platform::is_gecko_browser_process(&w.process_name);
         let Some(res) = super::window_scan::scan_browser_chrome(w.hwnd, firefox) else {
             continue;
         };

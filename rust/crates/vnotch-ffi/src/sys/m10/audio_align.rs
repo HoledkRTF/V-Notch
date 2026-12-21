@@ -55,21 +55,51 @@ struct AudioAlignRequest {
     duration_seconds: i64,
     #[serde(default)]
     playback_position_sec: f64,
+    /// SMTC `source_app_id` of the media app, used to pick the render endpoint
+    /// that carries its audio (per-app routing may differ from the default device).
+    #[serde(default)]
+    source_app_id: String,
+    #[serde(default = "default_playback_rate")]
+    playback_rate: f64,
+}
+
+const fn default_playback_rate() -> f64 {
+    1.0
+}
+
+fn compute_effective_intercept(
+    req_pos_sec: f64,
+    playback_rate: f64,
+    capture_delay_ms: u64,
+    speed: f64,
+    shift_sec: f64,
+) -> (f64, f64) {
+    let rate = if playback_rate.is_finite() && playback_rate > 0.0 {
+        playback_rate
+    } else {
+        1.0
+    };
+    let effective_pos = req_pos_sec + (capture_delay_ms as f64 / 1000.0) * rate;
+    (effective_pos, shift_sec - speed * effective_pos)
 }
 
 struct CaptureBuffer {
     raw: Mutex<Vec<u8>>,
+    started_at: std::time::Instant,
+    first_packet_delay_ms: Mutex<Option<u64>>,
+    first_audible_delay_ms: Mutex<Option<u64>>,
 }
 
 static CAPTURES: OnceLock<Mutex<HashMap<i64, Arc<CaptureBuffer>>>> = OnceLock::new();
-static REFERENCE_CACHE: OnceLock<Mutex<HashMap<String, Arc<BandFeatures>>>> = OnceLock::new();
+static REFERENCE_CACHE: OnceLock<Mutex<HashMap<String, (String, Arc<BandFeatures>)>>> =
+    OnceLock::new();
 static AUDIO_DOWNLOAD_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 fn captures() -> &'static Mutex<HashMap<i64, Arc<CaptureBuffer>>> {
     CAPTURES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn reference_cache() -> &'static Mutex<HashMap<String, Arc<BandFeatures>>> {
+fn reference_cache() -> &'static Mutex<HashMap<String, (String, Arc<BandFeatures>)>> {
     REFERENCE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -81,6 +111,19 @@ unsafe extern "system" fn capture_on_data(context: i64, data: *const u8, len: i3
         return;
     };
     let bytes = unsafe { std::slice::from_raw_parts(data, usize::try_from(len).unwrap_or(0)) };
+    let elapsed_ms = u64::try_from(buffer.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+    {
+        let mut first = buffer.first_packet_delay_ms.lock();
+        if first.is_none() {
+            *first = Some(elapsed_ms);
+        }
+    }
+    if bytes.iter().any(|&b| b != 0) {
+        let mut first_audible = buffer.first_audible_delay_ms.lock();
+        if first_audible.is_none() {
+            *first_audible = Some(elapsed_ms);
+        }
+    }
     let mut raw = buffer.raw.lock();
     if raw.len() < MAX_CAPTURE_BYTES {
         let take = (MAX_CAPTURE_BYTES - raw.len()).min(bytes.len());
@@ -96,6 +139,7 @@ pub(crate) fn start_audio_align_async(
     host: &Arc<LyricsSessionHost>,
     req_json: &[u8],
 ) -> Result<u64, VnCoreError> {
+    let started_at = std::time::Instant::now();
     let req: AudioAlignRequest = serde_json::from_slice(req_json)
         .map_err(|_| VnCoreError::InvalidArg("invalid audio align request JSON"))?;
     if req.video_id.trim().is_empty() {
@@ -105,7 +149,7 @@ pub(crate) fn start_audio_align_async(
     let queue = Arc::clone(host.queue());
     let rt = runtime()?;
     rt.spawn(async move {
-        run_audio_align(job_id, req, queue).await;
+        run_audio_align(job_id, req, started_at, queue).await;
     });
     Ok(job_id)
 }
@@ -113,6 +157,7 @@ pub(crate) fn start_audio_align_async(
 async fn run_audio_align(
     job_id: u64,
     req: AudioAlignRequest,
+    started_at: std::time::Instant,
     queue: Arc<EventQueue<MediaEvent>>,
 ) {
     let video_id = req.video_id.trim().to_owned();
@@ -121,11 +166,27 @@ async fn run_audio_align(
 
     let capture_buffer = Arc::new(CaptureBuffer {
         raw: Mutex::new(Vec::new()),
+        started_at,
+        first_packet_delay_ms: Mutex::new(None),
+        first_audible_delay_ms: Mutex::new(None),
     });
     captures().lock().insert(job_id as i64, Arc::clone(&capture_buffer));
 
+    // Capture the endpoint that actually carries the media app's audio, not only
+    // the default endpoint: per-app routing can send music to another device.
+    let capture_device_id: Option<Vec<u16>> = {
+        let source_app_id = req.source_app_id.clone();
+        spawn_blocking(move || {
+            crate::sys::m07::mixer_sessions::resolve_render_device_id_for_source(&source_app_id)
+        })
+        .await
+        .ok()
+        .flatten()
+        .map(|device_id| device_id.encode_utf16().collect())
+    };
+
     let start_result = start_loopback(
-        None,
+        capture_device_id.as_deref(),
         None,
         LegacyCallbacks {
             on_data: Some(capture_on_data),
@@ -155,10 +216,18 @@ async fn run_audio_align(
 
     stop_loopback(handle);
     let taken = captures().lock().remove(&(job_id as i64));
-    let raw = taken.map_or_else(Vec::new, |buf| buf.raw.lock().clone());
+    let (raw, capture_delay_ms, first_audible_delay_ms) = taken.map_or_else(
+        || (Vec::new(), 0, 0),
+        |buf| {
+            let raw = buf.raw.lock().clone();
+            let delay = buf.first_packet_delay_ms.lock().unwrap_or(0);
+            let audible = buf.first_audible_delay_ms.lock().unwrap_or(0);
+            (raw, delay, audible)
+        },
+    );
 
-    let reference = match tokio::time::timeout(Duration::from_secs(10), fetch_task).await {
-        Ok(Ok(Ok(features))) => features,
+    let (studio_video_id, reference) = match tokio::time::timeout(Duration::from_secs(10), fetch_task).await {
+        Ok(Ok(Ok(result))) => result,
         Ok(Ok(Err(reason))) => {
             emit_failure(
                 &queue,
@@ -223,7 +292,13 @@ async fn run_audio_align(
         }
     };
 
-    let intercept = hit.shift_sec - hit.speed * playback_position_sec;
+    let (effective_pos, intercept) = compute_effective_intercept(
+        playback_position_sec,
+        req.playback_rate,
+        capture_delay_ms,
+        hit.speed,
+        hit.shift_sec,
+    );
     let _ = queue.push(MediaEvent::AudioAlignCompleted {
         job_id,
         video_id,
@@ -233,7 +308,10 @@ async fn run_audio_align(
         intercept,
         shift_sec: hit.shift_sec,
         confidence: hit.confidence,
-        playback_position_sec,
+        playback_position_sec: effective_pos,
+        studio_video_id,
+        capture_delay_ms,
+        first_audible_delay_ms,
         reason: String::new(),
     });
 }
@@ -256,6 +334,9 @@ fn emit_failure(
         shift_sec: 0.0,
         confidence: 0.0,
         playback_position_sec,
+        studio_video_id: String::new(),
+        capture_delay_ms: 0,
+        first_audible_delay_ms: 0,
         reason,
     });
 }
@@ -302,7 +383,9 @@ fn pcm_i16_to_mono(pcm: &[i16], channels: u32) -> Vec<f32> {
     out
 }
 
-async fn fetch_reference_features(req: &AudioAlignRequest) -> Result<Arc<BandFeatures>, String> {
+async fn fetch_reference_features(
+    req: &AudioAlignRequest,
+) -> Result<(String, Arc<BandFeatures>), String> {
     let title = req.title.trim();
     let artist = req.artist.trim();
     if title.is_empty() {
@@ -353,12 +436,13 @@ async fn fetch_reference_features(req: &AudioAlignRequest) -> Result<Arc<BandFea
         return Err("reference audio too short".to_owned());
     }
     let shared = Arc::new(features);
+    let entry = (studio_id, Arc::clone(&shared));
     let mut cache = reference_cache().lock();
     if cache.len() >= MAX_REFERENCE_CACHE {
         cache.clear();
     }
-    cache.insert(cache_key, Arc::clone(&shared));
-    Ok(shared)
+    cache.insert(cache_key, entry.clone());
+    Ok(entry)
 }
 
 async fn search_studio_video_id(
@@ -901,8 +985,10 @@ mod tests {
             artist: "Artemas".to_owned(),
             duration_seconds: 129,
             playback_position_sec: 0.0,
+            source_app_id: String::new(),
+            playback_rate: 1.0,
         };
-        let features = runtime()
+        let (_studio_id, features) = runtime()
             .expect("runtime")
             .block_on(fetch_reference_features(&req))
             .expect("reference fetch and decode");
@@ -916,6 +1002,16 @@ mod tests {
             features.duration_secs(),
             hit.confidence
         );
+    }
+
+    #[test]
+    fn computes_effective_pos_and_intercept_with_capture_delay() {
+        let (effective_pos, intercept) = compute_effective_intercept(10.0, 1.0, 250, 1.005, 12.3);
+        assert!((effective_pos - 10.25).abs() < 1e-6);
+        assert!((intercept - (12.3 - 1.005 * 10.25)).abs() < 1e-6);
+
+        let (effective_fast, _) = compute_effective_intercept(10.0, 1.5, 200, 1.0, 10.3);
+        assert!((effective_fast - 10.3).abs() < 1e-6);
     }
 
     #[test]

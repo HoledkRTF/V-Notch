@@ -3236,7 +3236,12 @@
                                           Background="Transparent"
                                           ClipToBounds="True"
                                           VerticalAlignment="Stretch">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
                                         <TextBlock x:Name="LyricTextA"
+                                               Grid.Row="0"
                                                Text=""
                                                Style="{StaticResource SubtitleText}"
                                                FontSize="12.5"
@@ -3246,7 +3251,7 @@
                                                Padding="1,3,2,4"
                                                TextWrapping="Wrap"
                                                TextTrimming="CharacterEllipsis"
-                                               MaxHeight="114"
+                                               MaxHeight="96"
                                                Margin="0,6"
                                                TextAlignment="Right"
                                                TextOptions.TextFormattingMode="Ideal"
@@ -3264,6 +3269,7 @@
                                         </TextBlock>
 
                                         <TextBlock x:Name="LyricTextB"
+                                               Grid.Row="0"
                                                Text=""
                                                Style="{StaticResource SubtitleText}"
                                                FontSize="12.5"
@@ -3273,7 +3279,7 @@
                                                Padding="1,3,2,4"
                                                TextWrapping="Wrap"
                                                TextTrimming="CharacterEllipsis"
-                                               MaxHeight="114"
+                                               MaxHeight="96"
                                                Margin="0,6"
                                                TextAlignment="Right"
                                                TextOptions.TextFormattingMode="Ideal"
@@ -3289,6 +3295,46 @@
                                             <TranslateTransform x:Name="LyricTranslateB" Y="0"/>
                                         </TextBlock.RenderTransform>
                                         </TextBlock>
+
+                                        <!-- Fixed-height row for translation / romanization so the
+                                             main lyric does not jump between lines. -->
+                                        <Grid x:Name="LyricSecondaryHost"
+                                              Grid.Row="1"
+                                              Height="26"
+                                              Visibility="Collapsed"
+                                              VerticalAlignment="Bottom">
+                                            <TextBlock x:Name="LyricSecondaryText"
+                                                       Text=""
+                                                       FontSize="10"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#8CFFFFFF"
+                                                       LineHeight="13"
+                                                       LineStackingStrategy="MaxHeight"
+                                                       MaxHeight="26"
+                                                       TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       TextAlignment="Right"
+                                                       HorizontalAlignment="Stretch"
+                                                       Padding="1,0,2,0"
+                                                       Opacity="0"
+                                                       FontFamily="{StaticResource MainSystemFont}"
+                                                       TextOptions.TextFormattingMode="Ideal"/>
+                                        </Grid>
+
+                                        <!-- Passive sync note. It appears only when automatic alignment failed, and has no controls. -->
+                                        <TextBlock x:Name="LyricsSyncNote"
+                                                   Text=""
+                                                   FontSize="9"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#73FFFFFF"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Top"
+                                                   Margin="0,0,2,0"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="Collapsed"
+                                                   IsHitTestVisible="False"
+                                                   FontFamily="{StaticResource MainSystemFont}"
+                                                   TextOptions.TextFormattingMode="Ideal"/>
                                     </Grid>
                                 </Grid>
                             </Border>

@@ -102,7 +102,7 @@
     },
     {
       "raw": "Song Title - Live at Wembley",
-      "expectedMatchNorm": "song title live at wembley",
+      "expectedMatchNorm": "song title",
       "expectedTitleStripped": "Song Title"
     },
     {
