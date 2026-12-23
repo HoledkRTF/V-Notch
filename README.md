@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/w0otdev/V-Notch/releases/latest">
-    <img src="https://img.shields.io/github/v/release/w0otdev/V-Notch?style=for-the-badge&color=ffffff&labelColor=eeeeee&logo=github&logoColor=111111" alt="Latest Release">
+  <a href="https://github.com/HoledkRTF/V-Notch/releases/latest">
+    <img src="https://img.shields.io/github/v/release/HoledkRTF/V-Notch?style=for-the-badge&color=ffffff&labelColor=eeeeee&logo=github&logoColor=111111" alt="Latest Release">
   </a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-ffffff?style=for-the-badge&labelColor=eeeeee&logo=windows&logoColor=111111" alt="Windows 10 / 11">
   <img src="https://img.shields.io/badge/.NET-10.0-ffffff?style=for-the-badge&labelColor=eeeeee&logo=dotnet&logoColor=111111" alt=".NET 10">
@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/w0otdev/V-Notch/releases/latest">Download</a> ·
+  <a href="https://github.com/HoledkRTF/V-Notch/releases/latest">Download</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#installation">Installation</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
@@ -32,13 +32,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/w0otdev/V-Notch/releases/latest">
+  <a href="https://github.com/HoledkRTF/V-Notch/releases/latest">
     <img src="Assets/readme/download-framework.svg" width="240" height="64" alt="Windows · Latest release">
   </a>
 </p>
 
 <p align="center">
-  <sub><a href="https://github.com/w0otdev/V-Notch/releases">All releases</a></sub>
+  <sub><a href="https://github.com/HoledkRTF/V-Notch/releases">All releases</a></sub>
+</p>
+
+<p align="center">
+  <b>This is a personal fork of <a href="https://github.com/w0otdev/V-Notch">w0otdev/V-Notch</a>.</b><br>
+  It has the original features plus extra work: pixel pet in the idle pill and notch, global shortcuts and keep awake,
+  extra lyric sources with translation and romanization, audio-align lyric repair, copied diagnostics, and self-update from this fork on start.
 </p>
 
 <p align="center">
@@ -174,9 +180,11 @@ In **Settings → Appearance**, enable account-limit tracking and choose **AI ac
 
 ## Installation
 
-V-Notch runs on 64-bit Windows 10 build 19041 or later, or Windows 11. It requires [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). The self-contained installer includes the runtime. A dedicated GPU is recommended for Liquid Glass at 60-120 FPS.
+**Fork build (easiest):** download `V-Notch-Portable-win-x64.zip` from [this fork's Releases](https://github.com/HoledkRTF/V-Notch/releases/latest). Unpack the zip and run `V-Notch.exe`. It is self-contained, so you do not need to install .NET.
 
-1. Download `V-Notch-Setup.exe` from [Releases](https://github.com/w0otdev/V-Notch/releases). Use `V-Notch-Setup-SelfContained.exe` to skip the .NET install.
+**Original installer (upstream V-Notch):** V-Notch runs on 64-bit Windows 10 build 19041 or later, or Windows 11. It requires [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). The self-contained installer includes the runtime. A dedicated GPU is recommended for Liquid Glass at 60-120 FPS.
+
+1. Download `V-Notch-Setup.exe` from [upstream Releases](https://github.com/w0otdev/V-Notch/releases). Use `V-Notch-Setup-SelfContained.exe` to skip the .NET install.
 2. Run the installer.
 3. Launch V-Notch from the Start Menu or desktop shortcut.
 4. Optionally enable "Start with Windows" in Settings.
