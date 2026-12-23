@@ -856,6 +856,54 @@ fn parse_netease_json(root: &Value, out: &mut ParsedLyrics) {
     {
         parse_line_format(lrc, LineKind::Lrc, true, out);
     }
+    attach_lrc_aux(root, "tlyric", AUX_KIND_TRANSLATION, out);
+    attach_lrc_aux(root, "romalrc", AUX_KIND_ROMANIZATION, out);
+}
+
+fn attach_lrc_aux(root: &Value, field: &str, kind: u8, out: &mut ParsedLyrics) {
+    let Some(lrc) = root
+        .get(field)
+        .and_then(|v| v.get("lyric"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return;
+    };
+    let mut aux = ParsedLyrics::default();
+    parse_line_format(lrc, LineKind::Lrc, false, &mut aux);
+    for aux_line in &aux.lines {
+        let text = aux.line_text(aux_line).trim();
+        if text.is_empty() {
+            continue;
+        }
+        let mut best: Option<(usize, i64)> = None;
+        for (idx, line) in out.lines.iter().enumerate() {
+            if out.line_aux(idx, kind).is_some() {
+                continue;
+            }
+            let diff = (line.start_ticks - aux_line.start_ticks).abs();
+            if diff <= 500 * TICKS_PER_MS && best.is_none_or(|(_, best_diff)| diff < best_diff) {
+                best = Some((idx, diff));
+            }
+        }
+        let Some((idx, _)) = best else {
+            continue;
+        };
+        let utf8_offset = u32::try_from(out.aux_text.len()).unwrap_or(u32::MAX);
+        let Ok(utf8_len) = u32::try_from(text.len()) else {
+            continue;
+        };
+        let Ok(line) = u32::try_from(idx) else {
+            continue;
+        };
+        out.aux_text.push_str(text);
+        out.aux.push(ParsedLyricAux {
+            line,
+            kind,
+            utf8_offset,
+            utf8_len,
+        });
+    }
 }
 
 fn parse_timed_json(root: &Value, duration_mode: bool, out: &mut ParsedLyrics) {
@@ -1812,6 +1860,35 @@ mod tests {
         {
             ProptestConfig::default()
         }
+    }
+
+    #[test]
+    fn netease_json_keeps_yrc_word_timing_and_translation_lines() {
+        let json = br#"{
+            "lrc": {"lyric": "[00:01.00]hello\n[00:05.00]world"},
+            "tlyric": {"lyric": "[00:01.00]xin chao\n[00:05.00]the gioi"},
+            "romalrc": {"lyric": "[00:01.00]he-lo\n[00:05.00]wurld"},
+            "yrc": {"lyric": "[1000,2000](1000,500,0)hel(1500,500,0)lo\n[5000,2000](5000,1000,0)world"}
+        }"#;
+        let parsed = parse_lyrics(json, false, LyricFormatKind::NetEaseJson).expect("netease json parses");
+        assert_eq!(parsed.lines.len(), 2);
+        assert!(parsed.lines[0].word_count > 0);
+        assert_eq!(parsed.line_aux(0, AUX_KIND_TRANSLATION), Some("xin chao"));
+        assert_eq!(parsed.line_aux(1, AUX_KIND_TRANSLATION), Some("the gioi"));
+        assert_eq!(parsed.line_aux(0, AUX_KIND_ROMANIZATION), Some("he-lo"));
+        assert_eq!(parsed.line_aux(1, AUX_KIND_ROMANIZATION), Some("wurld"));
+    }
+
+    #[test]
+    fn netease_json_lrc_fallback_attaches_translation_only_on_matching_time() {
+        let json = br#"{
+            "lrc": {"lyric": "[00:01.00]hello\n[00:05.00]world"},
+            "tlyric": {"lyric": "[00:01.00]xin chao\n[00:20.00]not this line"}
+        }"#;
+        let parsed = parse_lyrics(json, false, LyricFormatKind::NetEaseJson).expect("netease json parses");
+        assert_eq!(parsed.lines.len(), 2);
+        assert_eq!(parsed.line_aux(0, AUX_KIND_TRANSLATION), Some("xin chao"));
+        assert_eq!(parsed.line_aux(1, AUX_KIND_TRANSLATION), None);
     }
 
     proptest! {

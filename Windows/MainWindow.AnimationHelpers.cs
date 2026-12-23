@@ -604,10 +604,17 @@ public partial class MainWindow
         UpdateMediaBackgroundFootprint();
     }
 
+    private const double CompactLyricMinWidth = 440;
+    private const double CompactLyricMinHeight = 44;
+    private const double CompactThumbnailSize = 24;
+
+    private bool IsCompactLyricPillExempt() =>
+        (_currentMediaInfo?.IsPlaying ?? false) && _isMusicCompactMode && _hasCompactLyricLine;
+
     private bool ShouldShrinkForFullscreen() =>
         _settings.ShrinkOnFullscreen
         && (_fullscreenController?.IsFullscreenAppActive ?? false)
-        && !((_currentMediaInfo?.IsPlaying ?? false) && _isMusicCompactMode && _hasCompactLyricLine)
+        && !IsCompactLyricPillExempt()
         && !_isExpanded
         && !_isMusicExpanded
         && _compactPillArbiter.ActiveSlot == VNotch.Controllers.CompactPillSlot.None;
@@ -622,7 +629,7 @@ public partial class MainWindow
             : _settings.Width;
 
         if (_isMusicCompactMode && _hasCompactLyricLine)
-            width = Math.Max(width, 380);
+            width = Math.Max(width, CompactLyricMinWidth);
 
         return width;
     }
@@ -632,9 +639,14 @@ public partial class MainWindow
         if (ShouldShrinkForFullscreen())
             return 12;
 
-        return _settings.EnableDynamicIslandMode
+        double height = _settings.EnableDynamicIslandMode
             ? _settings.DynamicIslandHeight
             : _settings.Height;
+
+        if (_isMusicCompactMode && _hasCompactLyricLine)
+            height = Math.Max(height, CompactLyricMinHeight);
+
+        return height;
     }
 
     private double GetCollapsedCornerRadius()
@@ -643,7 +655,7 @@ public partial class MainWindow
             return 6;
 
         return _settings.EnableDynamicIslandMode
-            ? Math.Max(0, _collapsedHeight / 2.0)
+            ? Math.Max(0, GetCollapsedHeight() / 2.0)
             : _settings.CornerRadius;
     }
 
@@ -776,9 +788,10 @@ public partial class MainWindow
         bool showDisplay = show && _settings.ShowDisplayIndicator
             && targetView != VNotch.Models.NotchView.Secondary;
         bool showSettings = show && _settings.ShowSettingsButton;
+        bool showKeepAwake = show && targetView != VNotch.Models.NotchView.Secondary;
         bool showUpdate = show && _isUpdateAvailable
             && targetView != VNotch.Models.NotchView.Secondary;
-        bool showStatus = showBattery || showNetwork || showDisplay || showUpdate
+        bool showStatus = showBattery || showNetwork || showDisplay || showUpdate || showKeepAwake
             || (showSettings && targetView != VNotch.Models.NotchView.Secondary);
         bool showBackground = show && targetView is VNotch.Models.NotchView.Secondary
             or VNotch.Models.NotchView.Timer or VNotch.Models.NotchView.AudioMixer;
@@ -811,6 +824,8 @@ public partial class MainWindow
         }
         DisplayStatusButton.IsHitTestVisible = showDisplay;
         DisplayStatusButton.Focusable = showDisplay;
+        KeepAwakeButton.IsHitTestVisible = showKeepAwake;
+        KeepAwakeButton.Focusable = showKeepAwake;
         NavIconsBackground.IsHitTestVisible = showBackground;
         if (ExpandedStatusBarHost != null)
         {
@@ -828,6 +843,8 @@ public partial class MainWindow
             if (showBattery) WirelessBatteryStrip.Visibility = Visibility.Visible;
             if (showNetwork && NetworkStatusButton != null) NetworkStatusButton.Visibility = Visibility.Visible;
             if (showDisplay) DisplayStatusButton.Visibility = Visibility.Visible;
+            if (showKeepAwake) KeepAwakeButton.Visibility = Visibility.Visible;
+            UpdateKeepAwakeButton();
             NavIconsPanel.Visibility = Visibility.Visible;
             NavIconsBackground.Visibility = Visibility.Visible;
             if (showSettings) SettingsButton.Visibility = Visibility.Visible;
@@ -893,6 +910,15 @@ public partial class MainWindow
             }
         }, beginTime: show ? TimeSpan.FromMilliseconds(34) : TimeSpan.Zero);
         RetargetChromeValue(DisplayStatusTranslate, TranslateTransform.YProperty, showDisplay ? restY : -6, duration, animate);
+        RetargetChromeValue(KeepAwakeButton, OpacityProperty, showKeepAwake ? (_keepAwake?.IsActive == true ? 1.0 : 0.68) : 0, duration, animate, () =>
+        {
+            if (version == _statusBarRevealVersion && !showKeepAwake)
+            {
+                KeepAwakeButton.Visibility = Visibility.Collapsed;
+                CollapseStatusBarHostIfEmpty();
+            }
+        }, beginTime: show ? TimeSpan.FromMilliseconds(40) : TimeSpan.Zero);
+        RetargetChromeValue(KeepAwakeTranslate, TranslateTransform.YProperty, showKeepAwake ? restY : -6, duration, animate);
         RetargetChromeValue(NavIconsPanel, OpacityProperty, show ? 1 : 0, duration, animate, () =>
         {
             if (version == _statusBarRevealVersion && !show)

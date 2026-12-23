@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Windows.Media.Imaging;
 using VNotch.Interop;
@@ -27,6 +28,9 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
     private BitmapSource? _artworkBitmap;
     private ulong _artworkFingerprint;
     private ulong _previousTrackFingerprint;
+    private string _savedBrowserArtworkTrackKey = string.Empty;
+    private ulong _savedBrowserArtworkFingerprint;
+    private static readonly object BrowserArtworkStateFileLock = new();
     private bool _hasVerifiedSmtcArtwork;
     private ulong _lastMediaPropsSeq;
     private DateTimeOffset _trackChangedAtUtc;
@@ -38,6 +42,65 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
     public MediaDetectionService(IMediaArtworkService artworkService)
     {
         _artworkService = artworkService ?? throw new ArgumentNullException(nameof(artworkService));
+        LoadBrowserArtworkState();
+    }
+
+    private sealed class BrowserArtworkState
+    {
+        public string TrackKey { get; set; } = string.Empty;
+        public ulong Fingerprint { get; set; }
+    }
+
+    private static string BrowserArtworkStatePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "V-Notch",
+        "browser-artwork-state.json");
+
+    private void LoadBrowserArtworkState()
+    {
+        try
+        {
+            lock (BrowserArtworkStateFileLock)
+            {
+                string path = BrowserArtworkStatePath;
+                if (!File.Exists(path))
+                {
+                    return;
+                }
+
+                BrowserArtworkState? state = JsonSerializer.Deserialize<BrowserArtworkState>(File.ReadAllText(path));
+                if (state is not null && state.Fingerprint != 0 && !string.IsNullOrEmpty(state.TrackKey))
+                {
+                    _savedBrowserArtworkTrackKey = state.TrackKey;
+                    _savedBrowserArtworkFingerprint = state.Fingerprint;
+                }
+            }
+        }
+        catch
+        {
+            // Missing or malformed history must never block media detection.
+        }
+    }
+
+    private static void SaveBrowserArtworkState(string trackKey, ulong fingerprint)
+    {
+        try
+        {
+            lock (BrowserArtworkStateFileLock)
+            {
+                string path = BrowserArtworkStatePath;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, JsonSerializer.Serialize(new BrowserArtworkState
+                {
+                    TrackKey = trackKey,
+                    Fingerprint = fingerprint,
+                }));
+            }
+        }
+        catch
+        {
+            // History is only a stale-cover guard; ignore write failures.
+        }
     }
 
     public IMediaArtworkService ArtworkService => _artworkService;
@@ -399,7 +462,8 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
         MediaPlatform Platform,
         bool IsBrowserSession,
         ulong PreviousTrackFingerprint,
-        DateTimeOffset TrackChangedAtUtc);
+        DateTimeOffset TrackChangedAtUtc,
+        TimeSpan Duration);
 
     private void PublishSnapshotElement(JsonElement snap, bool isInitialSnapshot, long? expectedEpoch)
     {
@@ -493,6 +557,18 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
 
             if (newCts is not null)
             {
+                ulong previousFingerprint = _previousTrackFingerprint;
+                if (isBrowserSession &&
+                    previousFingerprint == 0 &&
+                    _savedBrowserArtworkFingerprint != 0 &&
+                    !string.Equals(_savedBrowserArtworkTrackKey, trackKey, StringComparison.Ordinal))
+                {
+                    // A restart clears the in-memory previous fingerprint. Use the
+                    // last verified browser cover from disk so a stale cover with a
+                    // new title is rejected for normal-length tracks too.
+                    previousFingerprint = _savedBrowserArtworkFingerprint;
+                }
+
                 fetchCtx = new ArtworkFetchContext(
                     trackKey,
                     info.SourceAppId,
@@ -502,8 +578,9 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
                     info.YouTubeVideoId,
                     info.Platform,
                     isBrowserSession,
-                    _previousTrackFingerprint,
-                    _trackChangedAtUtc);
+                    previousFingerprint,
+                    _trackChangedAtUtc,
+                    info.Duration);
             }
 
             info.Thumbnail = _artworkBitmap;
@@ -553,13 +630,23 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
                     return;
                 }
 
-                bool allowSameCoverAsPrevTrack =
-                    ctx.TrackChangedAtUtc == DateTimeOffset.MinValue ||
+                // Browser media can keep the previous track's cover after the title
+                // changes (for example a site with no cover art). Never accept the
+                // previous track's cover for browser sessions; the fallback lookup
+                // still supplies the correct video or track thumbnail.
+                bool allowSameCoverAsPrevTrack = !ctx.IsBrowserSession &&
+                    (ctx.TrackChangedAtUtc == DateTimeOffset.MinValue ||
                     attempt >= 2 ||
-                    (DateTimeOffset.UtcNow - ctx.TrackChangedAtUtc).TotalMilliseconds >= 900;
+                    (DateTimeOffset.UtcNow - ctx.TrackChangedAtUtc).TotalMilliseconds >= 900);
 
-                (BitmapSource? smtcBitmap, ulong smtcFp) =
-                    await FetchSmtcBitmapAsync(ctx, allowSameCoverAsPrevTrack, ct).ConfigureAwait(false);
+                // Browsers can keep an old song cover on a video page, even after the
+                // app restarts and the previous-track fingerprint is gone. Long-form
+                // browser media (movies, episodes) must not use SMTC artwork; the
+                // fallback lookup can still supply the real video thumbnail.
+                bool skipBrowserSmtcArtwork = ShouldSkipBrowserSmtcArtwork(ctx.IsBrowserSession, ctx.Duration);
+                (BitmapSource? smtcBitmap, ulong smtcFp) = skipBrowserSmtcArtwork
+                    ? (null, 0)
+                    : await FetchSmtcBitmapAsync(ctx, allowSameCoverAsPrevTrack, ct).ConfigureAwait(false);
                 if (ct.IsCancellationRequested)
                 {
                     return;
@@ -567,7 +654,7 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
 
                 if (smtcBitmap is not null)
                 {
-                    TryPublishArtwork(ctx.TrackKey, smtcBitmap, smtcFp, isVerifiedSmtc: true);
+                    TryPublishArtwork(ctx.TrackKey, smtcBitmap, smtcFp, isVerifiedSmtc: true, ctx.IsBrowserSession);
                     return;
                 }
 
@@ -579,7 +666,7 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
                     BitmapSource? fallback = await TryFetchFallbackArtworkAsync(ctx, ct).ConfigureAwait(false);
                     if (fallback is not null && !ct.IsCancellationRequested)
                     {
-                        TryPublishArtwork(ctx.TrackKey, fallback, fingerprint: 0, isVerifiedSmtc: false);
+                        TryPublishArtwork(ctx.TrackKey, fallback, fingerprint: 0, isVerifiedSmtc: false, ctx.IsBrowserSession);
                     }
                 }
             }
@@ -604,6 +691,9 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
         }
     }
 
+    private static bool ShouldSkipBrowserSmtcArtwork(bool isBrowserSession, TimeSpan duration) =>
+        isBrowserSession && duration >= TimeSpan.FromMinutes(10);
+
     private bool IsCurrentArtworkTrack(string trackKey)
     {
         lock (_stateLock)
@@ -612,9 +702,10 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
         }
     }
 
-    private void TryPublishArtwork(string trackKey, BitmapSource bitmap, ulong fingerprint, bool isVerifiedSmtc)
+    private void TryPublishArtwork(string trackKey, BitmapSource bitmap, ulong fingerprint, bool isVerifiedSmtc, bool isBrowserSession)
     {
         MediaInfo? update = null;
+        bool rememberBrowserCover = false;
         lock (_stateLock)
         {
             if (_disposed || !string.Equals(_artworkTrackKey, trackKey, StringComparison.Ordinal))
@@ -639,11 +730,21 @@ public sealed class MediaDetectionService : IMediaDetectionService, IAsyncDispos
             }
 
             _hasVerifiedSmtcArtwork |= isVerifiedSmtc;
+            if (isVerifiedSmtc && isBrowserSession && fingerprint != 0)
+            {
+                _savedBrowserArtworkTrackKey = trackKey;
+                _savedBrowserArtworkFingerprint = fingerprint;
+                rememberBrowserCover = true;
+            }
             _currentInfo.Thumbnail = bitmap;
             update = _currentInfo.Clone();
             update.IsThumbnailOnlyUpdate = true;
         }
 
+        if (rememberBrowserCover)
+        {
+            SaveBrowserArtworkState(trackKey, fingerprint);
+        }
         MediaChanged?.Invoke(this, update);
     }
 

@@ -17,7 +17,7 @@ public partial class MainWindow
     {
         if (_compactPresentationGuardInstalled) return;
         _compactPresentationGuardInstalled = true;
-        foreach (var element in new UIElement[] { MusicViz, CompactThumbnailBorder,
+        foreach (var element in new UIElement[] { MusicViz, CompactPixelPet, CompactThumbnailBorder,
             MusicCompactContent, CollapsedContent,
             ClipboardCheckIcon, ClipboardCopiedText, VolumeIndicatorContainer,
             BluetoothNotification, BluetoothDisconnectNotification, ChargingNotification })
@@ -47,6 +47,7 @@ public partial class MainWindow
             {
                 if (owner != CompactPillSlot.Clipboard) HideCompactSurface(MusicViz);
                 HideCompactSurface(CompactThumbnailBorder);
+                HideCompactSurface(CompactPixelPet);
             }
             if (owner != CompactPillSlot.Clipboard)
             {
@@ -86,6 +87,12 @@ public partial class MainWindow
         CompactThumbnailBorder.Opacity = 1;
         CompactThumbnailBorder.Visibility = Visibility.Visible;
         ShowMusicVisualizer();
+        if (CompactPixelPet != null)
+        {
+            CompactPixelPet.BeginAnimation(OpacityProperty, null);
+            CompactPixelPet.Opacity = 1;
+            CompactPixelPet.Visibility = _compactPetVisible ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private bool TryAcquireCompactSlot(CompactPillSlot slot, out int token)

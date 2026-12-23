@@ -36,6 +36,7 @@ public sealed class PrivacySettingsTests
         Assert.True(settings.EnableBrowserUrlInspection);
         Assert.True(settings.EnablePrivacyIndicators);
         Assert.True(settings.EnableDiagnosticLogging);
+        Assert.True(settings.ScrubDiagnosticLogs);
         Assert.True(settings.EnableSpotlightHistory);
     }
 
@@ -51,6 +52,7 @@ public sealed class PrivacySettingsTests
             EnableBrowserUrlInspection = false,
             EnablePrivacyIndicators = false,
             EnableDiagnosticLogging = false,
+            ScrubDiagnosticLogs = false,
             EnableSpotlightHistory = false
         };
 
@@ -63,6 +65,7 @@ public sealed class PrivacySettingsTests
         Assert.False(clone.EnableBrowserUrlInspection);
         Assert.False(clone.EnablePrivacyIndicators);
         Assert.False(clone.EnableDiagnosticLogging);
+        Assert.False(clone.ScrubDiagnosticLogs);
         Assert.False(clone.EnableSpotlightHistory);
     }
 
@@ -87,6 +90,7 @@ public sealed class PrivacySettingsTests
         Assert.True(settings.EnableBrowserUrlInspection);
         Assert.True(settings.EnablePrivacyIndicators);
         Assert.True(settings.EnableDiagnosticLogging);
+        Assert.True(settings.ScrubDiagnosticLogs);
         Assert.True(settings.EnableSpotlightHistory);
     }
 
@@ -138,6 +142,7 @@ public sealed class PrivacySettingsTests
             EnableBrowserUrlInspection = false,
             EnablePrivacyIndicators = false,
             EnableDiagnosticLogging = false,
+            ScrubDiagnosticLogs = false,
             EnableSpotlightHistory = false
         };
 
@@ -152,6 +157,7 @@ public sealed class PrivacySettingsTests
         Assert.False(deserialized.EnableBrowserUrlInspection);
         Assert.False(deserialized.EnablePrivacyIndicators);
         Assert.False(deserialized.EnableDiagnosticLogging);
+        Assert.False(deserialized.ScrubDiagnosticLogs);
         Assert.False(deserialized.EnableSpotlightHistory);
     }
 

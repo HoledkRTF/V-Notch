@@ -24,7 +24,7 @@ pub const SYSTEM_BATTERY_DEVICE_ID: &str = "";
 /// Auto Bluetooth battery identifier (`NotchSettings.AutoBluetoothBatteryDeviceId`).
 pub const AUTO_BLUETOOTH_BATTERY_DEVICE_ID: &str = "__auto_bluetooth__";
 /// Default lyrics provider priority list (`LyricsProviderOrder.Default`).
-pub const DEFAULT_LYRICS_PROVIDER_PRIORITY: &str = "BiniLyrics,BetterLyrics,BetterLyrics Portato,PaxSenix,PaxSenix: Spotify,PaxSenix: Musixmatch,LyricsPlus,SimpMusic,Unison,YouTube captions,YouTube Music,Megalobiz,KuGou,LRCLIB,Musixmatch,Genius";
+pub const DEFAULT_LYRICS_PROVIDER_PRIORITY: &str = "BiniLyrics,BetterLyrics,BetterLyrics Portato,PaxSenix,PaxSenix: Spotify,PaxSenix: Musixmatch,LyricsPlus,SimpMusic,Unison,YouTube captions,YouTube Music,Megalobiz,KuGou,LRCLIB,Musixmatch,Genius,Qobuzify,NetEase,QQ Music";
 /// Default AI Codex accent color.
 pub const DEFAULT_CODEX_COLOR: &str = "#00D491";
 /// Default AI Claude accent color.
@@ -430,6 +430,8 @@ pub struct NotchSettings {
     pub debug_window_y: Option<f64>,
     /// Auto-hide notch when idle.
     pub enable_idle_auto_hide: bool,
+    /// Show the pixel pet in the idle pill.
+    pub show_pixel_pet: bool,
     /// Idle auto-hide delay in ms `[1, 60000]`.
     pub idle_auto_hide_delay: i32,
     /// Show music change notifications.
@@ -578,6 +580,8 @@ pub struct NotchSettings {
     pub enable_privacy_indicators: bool,
     /// Enable runtime diagnostic logging.
     pub enable_diagnostic_logging: bool,
+    /// Hide private text in copied diagnostics.
+    pub scrub_diagnostic_logs: bool,
     /// Enable Spotlight query history.
     pub enable_spotlight_history: bool,
     /// Show Codex quota in AI usage widget.
@@ -712,6 +716,7 @@ impl Default for NotchSettings {
             debug_window_x: None,
             debug_window_y: None,
             enable_idle_auto_hide: false,
+            show_pixel_pet: true,
             idle_auto_hide_delay: 5000,
             show_music_notifications: true,
             show_system_notifications: true,
@@ -776,6 +781,7 @@ impl Default for NotchSettings {
             enable_browser_url_inspection: true,
             enable_privacy_indicators: true,
             enable_diagnostic_logging: true,
+            scrub_diagnostic_logs: true,
             enable_spotlight_history: true,
             ai_usage_show_codex: true,
             ai_usage_show_claude: true,
@@ -983,6 +989,7 @@ impl NotchSettings {
             && self.hide_under_fullscreen_when_idle == o.hide_under_fullscreen_when_idle
             && self.enable_debug_mode == o.enable_debug_mode
             && self.enable_idle_auto_hide == o.enable_idle_auto_hide
+            && self.show_pixel_pet == o.show_pixel_pet
             && self.idle_auto_hide_delay == o.idle_auto_hide_delay
             && self.show_music_notifications == o.show_music_notifications
             && self.show_system_notifications == o.show_system_notifications
@@ -1031,6 +1038,7 @@ impl NotchSettings {
             && self.enable_browser_url_inspection == o.enable_browser_url_inspection
             && self.enable_privacy_indicators == o.enable_privacy_indicators
             && self.enable_diagnostic_logging == o.enable_diagnostic_logging
+            && self.scrub_diagnostic_logs == o.scrub_diagnostic_logs
             && self.enable_spotlight_history == o.enable_spotlight_history
             && self.gpu_preference == o.gpu_preference
     }

@@ -35,7 +35,8 @@ internal sealed class LyricsService : IDisposable
         CancellationToken cancellationToken = default,
         string? album = null,
         string? youtubeVideoId = null,
-        bool findWordTiming = true)
+        bool findWordTiming = true,
+        IReadOnlyList<string>? excludeProviders = null)
     {
         if (string.IsNullOrWhiteSpace(trackName) ||
             cancellationToken.IsCancellationRequested ||
@@ -63,7 +64,10 @@ internal sealed class LyricsService : IDisposable
                         providerOrder,
                         spotifyTrackId,
                         findWordTiming: findWordTiming,
-                        youtubeVideoId: youtubeVideoId);
+                        youtubeVideoId: youtubeVideoId,
+                        excludeProviders: excludeProviders is { Count: > 0 }
+                            ? string.Join(",", excludeProviders)
+                            : null);
                 }
             },
             id => _pendingJobs[id] = new PendingFetch(tcs, onLyricsAvailable));
@@ -261,7 +265,8 @@ internal sealed class LyricsService : IDisposable
                 reason,
                 studioVideoId,
                 ReadUInt64(root, "capture_delay_ms", 0),
-                ReadUInt64(root, "first_audible_delay_ms", 0)));
+                ReadUInt64(root, "first_audible_delay_ms", 0),
+                ReadDouble(root, "reference_duration_secs", 0.0)));
             return;
         }
 
@@ -325,4 +330,5 @@ internal sealed record AudioAlignOutcome(
     string Reason,
     string StudioVideoId = "",
     ulong CaptureDelayMs = 0,
-    ulong FirstAudibleDelayMs = 0);
+    ulong FirstAudibleDelayMs = 0,
+    double ReferenceDurationSec = 0);

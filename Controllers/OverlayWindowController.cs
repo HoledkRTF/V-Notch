@@ -84,9 +84,12 @@ public sealed class OverlayWindowController : IDisposable
         if (enabled) _window.Activate();
     }
 
+    public bool IsClickThrough { get; private set; }
+
     public void SetClickThrough(bool enabled)
     {
         const int WS_EX_TRANSPARENT = 0x00000020;
+        IsClickThrough = enabled;
         if (_state.Hwnd == IntPtr.Zero) return;
         var exStyle = GetWindowLong(_state.Hwnd, GWL_EXSTYLE);
         int desired = enabled ? (exStyle | WS_EX_TRANSPARENT) : (exStyle & ~WS_EX_TRANSPARENT);

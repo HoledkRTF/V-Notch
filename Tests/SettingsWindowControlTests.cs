@@ -622,7 +622,7 @@ public sealed class SettingsWindowControlTests
         Assert.Equal(0, window.LyricsProviderList.SelectedIndex);
         window.LyricsProviderDown.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(
-            "BetterLyrics,BiniLyrics,BetterLyrics Portato,PaxSenix,PaxSenix: Spotify,PaxSenix: Musixmatch,LyricsPlus,SimpMusic,Unison,YouTube captions,YouTube Music,Megalobiz,KuGou,LRCLIB,Musixmatch,Genius,Qobuzify",
+            "BetterLyrics,BiniLyrics,BetterLyrics Portato,PaxSenix,PaxSenix: Spotify,PaxSenix: Musixmatch,LyricsPlus,SimpMusic,Unison,YouTube captions,YouTube Music,Megalobiz,KuGou,LRCLIB,Musixmatch,Genius,Qobuzify,NetEase,QQ Music",
             window.ReadSettingsFromUi().LyricsProviderPriority);
         Assert.Equal(1, window.LyricsProviderList.SelectedIndex);
         Assert.Equal(1.0, window.LyricsProviderUp.Opacity, 2);
@@ -994,6 +994,7 @@ public sealed class SettingsWindowControlTests
     [InlineData("HideOnExclusiveFullscreenCheck", nameof(NotchSettings.HideOnExclusiveFullscreen))]
     [InlineData("HideOnWindowedFullscreenCheck", nameof(NotchSettings.HideOnWindowedFullscreen))]
     [InlineData("IdleAutoHideCheck", nameof(NotchSettings.EnableIdleAutoHide))]
+    [InlineData("ShowPixelPetCheck", nameof(NotchSettings.ShowPixelPet))]
     [InlineData("MusicNotifyCheck", nameof(NotchSettings.ShowMusicNotifications))]
     [InlineData("SystemNotifyCheck", nameof(NotchSettings.ShowSystemNotifications))]
     [InlineData("HideCameraCheck", nameof(NotchSettings.HideCamera))]
@@ -1009,6 +1010,7 @@ public sealed class SettingsWindowControlTests
     [InlineData("EnablePrivacyIndicatorsCheck", nameof(NotchSettings.EnablePrivacyIndicators))]
     [InlineData("EnableBrowserUrlInspectionCheck", nameof(NotchSettings.EnableBrowserUrlInspection))]
     [InlineData("EnableDiagnosticLoggingCheck", nameof(NotchSettings.EnableDiagnosticLogging))]
+    [InlineData("ScrubDiagnosticLogsCheck", nameof(NotchSettings.ScrubDiagnosticLogs))]
     [InlineData("EnableSpotlightHistoryCheck", nameof(NotchSettings.EnableSpotlightHistory))]
     [InlineData("EnableTranslationCheck", nameof(NotchSettings.EnableLiveTranslation))]
     [InlineData("AutoTranslationCheck", nameof(NotchSettings.AutoLiveTranslation))]
@@ -1037,6 +1039,7 @@ public sealed class SettingsWindowControlTests
             nameof(NotchSettings.HideOnExclusiveFullscreen) => settings.HideOnExclusiveFullscreen,
             nameof(NotchSettings.HideOnWindowedFullscreen) => settings.HideOnWindowedFullscreen,
             nameof(NotchSettings.EnableIdleAutoHide) => settings.EnableIdleAutoHide,
+            nameof(NotchSettings.ShowPixelPet) => settings.ShowPixelPet,
             nameof(NotchSettings.ShowMusicNotifications) => settings.ShowMusicNotifications,
             nameof(NotchSettings.ShowSystemNotifications) => settings.ShowSystemNotifications,
             nameof(NotchSettings.HideCamera) => settings.HideCamera,
@@ -1052,6 +1055,7 @@ public sealed class SettingsWindowControlTests
             nameof(NotchSettings.EnablePrivacyIndicators) => settings.EnablePrivacyIndicators,
             nameof(NotchSettings.EnableBrowserUrlInspection) => settings.EnableBrowserUrlInspection,
             nameof(NotchSettings.EnableDiagnosticLogging) => settings.EnableDiagnosticLogging,
+            nameof(NotchSettings.ScrubDiagnosticLogs) => settings.ScrubDiagnosticLogs,
             nameof(NotchSettings.EnableSpotlightHistory) => settings.EnableSpotlightHistory,
             nameof(NotchSettings.EnableLiveTranslation) => settings.EnableLiveTranslation,
             nameof(NotchSettings.AutoLiveTranslation) => settings.AutoLiveTranslation,

@@ -220,6 +220,23 @@ public sealed class SourceAutoUpdateTests : IDisposable
     }
 
     [Fact]
+    public void ChooseDotnetWithSdk_SkipsRuntimeOnlyInstall()
+    {
+        string runtimeDir = Path.Combine(_tempRoot, "dotnet-runtime");
+        string sdkDir = Path.Combine(_tempRoot, "dotnet-sdk");
+        Directory.CreateDirectory(runtimeDir);
+        Directory.CreateDirectory(Path.Combine(sdkDir, "sdk", "10.0.405"));
+        string runtimeDotnet = Path.Combine(runtimeDir, "dotnet.exe");
+        string sdkDotnet = Path.Combine(sdkDir, "dotnet.exe");
+        File.WriteAllText(runtimeDotnet, string.Empty);
+        File.WriteAllText(sdkDotnet, string.Empty);
+
+        Assert.Equal(sdkDotnet, SourceAutoUpdateService.ChooseDotnetWithSdk(new[] { runtimeDotnet, sdkDotnet }));
+        Assert.Equal(runtimeDotnet, SourceAutoUpdateService.ChooseDotnetWithSdk(new[] { runtimeDotnet }));
+        Assert.Null(SourceAutoUpdateService.ChooseDotnetWithSdk(Array.Empty<string>()));
+    }
+
+    [Fact]
     public void PendingMarker_RoundTripsAndRejectsInvalidJson()
     {
         string path = Path.Combine(_tempRoot, "pending.json");

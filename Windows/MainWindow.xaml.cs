@@ -218,6 +218,7 @@ public partial class MainWindow : Window
         Func<AudioMixerService>? audioMixerFactory = null, Func<IVolumeService>? volumeFactory = null)
     {
         InitializeComponent();
+        SetAudioMixerFactory(audioMixerFactory);
         InitializeShellCornerRadiusSync();
         MusicCompactContent.Loaded += (_, _) => { MusicCompactContent.LayoutUpdated -= CacheCompactThumbnailRestOffset; MusicCompactContent.LayoutUpdated += CacheCompactThumbnailRestOffset; };
         MusicCompactContent.Unloaded += (_, _) => MusicCompactContent.LayoutUpdated -= CacheCompactThumbnailRestOffset;
@@ -532,6 +533,7 @@ public partial class MainWindow : Window
     {
         InitializeSessionUnlockFeedback();
         _invisibleHotkey ??= new VNotch.Controllers.InvisibleHotkeyController(this, ToggleInvisibleMode);
+        InitializeGlobalShortcuts();
         _overlayWindow.Initialize();
         _spotlightController.Initialize(this, _settings);
         InitializeLiveTranslation();
@@ -712,6 +714,7 @@ public partial class MainWindow : Window
         _moduleHost.StopAll();
         DisposeGreetingLifecycle();
         DisposeSessionUnlockFeedback();
+        PixelPet?.Shutdown();
         _mediaUpdates.Dispose();
 
         _notchManager.HoverService.HoverEnter -= HoverService_HoverEnter;
@@ -740,6 +743,7 @@ public partial class MainWindow : Window
         DisposeClipboardHotkey();
         _invisibleHotkey?.Dispose();
         _invisibleHotkey = null;
+        DisposeGlobalShortcuts();
         _liveTranslation?.Dispose();
         _liveTranslation = null;
         _clipboardListener.Dispose();
@@ -878,6 +882,7 @@ public partial class MainWindow : Window
             args.TransitionId != _transitionCoordinator.ActiveTransitionId) return;
         _navigationVisualTarget = args.TargetView == VNotch.Models.NotchView.Compact ? null : args.TargetView;
         UpdateNavIconsActiveState();
+        UpdateExpandedPetVisibility();
         if (args.FromView == VNotch.Models.NotchView.Secondary && args.TargetView != VNotch.Models.NotchView.Secondary)
             _clipboardTrayView?.BeginExit();
         if (args.TargetView != VNotch.Models.NotchView.Secondary &&
@@ -1184,7 +1189,11 @@ public partial class MainWindow : Window
         if (_cleanedUp) return;
         bool shrink = ShouldShrinkForFullscreen();
         bool interactive = !_isExpanded && !_isMusicExpanded && !_isAnimating;
-        _overlayWindow?.SetClickThrough(shrink && interactive);
+        bool fullscreenApp = _fullscreenController?.IsFullscreenAppActive ?? false;
+        // The compact lyric pill stays visible over a fullscreen game, but it
+        // must stay click-through there so the mouse and clicks reach the game.
+        bool clickThrough = interactive && (shrink || (fullscreenApp && IsCompactLyricPillExempt()));
+        _overlayWindow?.SetClickThrough(clickThrough);
         if (!interactive) return;
         if (!shrink && !_fullscreenShrinkApplied) return;
 
@@ -1752,6 +1761,7 @@ public partial class MainWindow : Window
         _weatherModule.RefreshLocalization();
         RefreshNetworkAccessibleName();
         RefreshDisplayAccessibleName();
+        LocalizeKeepAwake();
         AudioContent.RefreshLocalization();
         RefreshClockViewLocale();
         WordClockWidget.RefreshLocalization();
@@ -1807,9 +1817,9 @@ public partial class MainWindow : Window
 
         if (MusicCompactContent != null)
         {
-            double islandTop = Math.Max(0, (GetCollapsedHeight() - 22) / 2.0);
-            MusicCompactContent.VerticalAlignment = VerticalAlignment.Top;
-            MusicCompactContent.Margin = islandMode ? new Thickness(12, islandTop, 12, 0) : new Thickness(8, 4, 8, 4);
+            double islandTop = Math.Max(0, (GetCollapsedHeight() - CompactThumbnailSize) / 2.0);
+            MusicCompactContent.VerticalAlignment = islandMode ? VerticalAlignment.Top : VerticalAlignment.Center;
+            MusicCompactContent.Margin = islandMode ? new Thickness(12, islandTop, 12, 0) : new Thickness(8, 0, 8, 0);
         }
 
         if (CompactHoverInfo != null)
@@ -1824,8 +1834,8 @@ public partial class MainWindow : Window
 
         if (MusicViz != null)
         {
-            MusicViz.VerticalAlignment = islandMode ? VerticalAlignment.Center : VerticalAlignment.Top;
-            MusicViz.Margin = islandMode ? new Thickness(0, 0, -4, 0) : new Thickness(0, 2.5, -4, 0);
+            MusicViz.VerticalAlignment = VerticalAlignment.Center;
+            MusicViz.Margin = new Thickness(0, 0, -4, 0);
         }
 
         if (_privacyIndicatorsVisible) UpdatePrivacyDotPosition();

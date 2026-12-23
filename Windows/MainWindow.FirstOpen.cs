@@ -22,7 +22,8 @@ public partial class MainWindow
         _settings, _settingsService, _spotlightController.IsHotkeyRegistered,
         _updateService, prepareForFirstShow,
         clipboardHotkeyError: () => ClipboardHotkeyRegistrationError,
-        invisibleHotkeyRegistered: () => IsInvisibleHotkeyRegistered)
+        invisibleHotkeyRegistered: () => IsInvisibleHotkeyRegistered,
+        shortcutError: gesture => GetGlobalShortcutError(gesture))
     { Owner = this, Topmost = Topmost };
 
     private void PrepareFirstOpenUi()

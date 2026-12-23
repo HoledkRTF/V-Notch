@@ -1,16 +1,19 @@
 //! Multi-provider parallel async lyrics and `YouTube` subtitle coordinator (`LyricsService`).
 
 use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use reqwest::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use vnotch_core::VnCoreError;
 use vnotch_core::foundation::catalog_match::spotify_extract_track_id;
 use vnotch_core::lyrics::{
-    BoundedLruCache, LyricFormatKind, LyricsMatchConfidence, LyricsRaceArbiter, LyricsSyncTier,
+    BoundedLruCache, LyricFormatKind, LyricsMatchConfidence, LyricsProvider, LyricsRaceArbiter,
+    LyricsSyncTier,
     ParsedLyricLine, ParsedLyrics, candidate_match_confidence, classify_sync_tier,
     normalize_provider_order, parse_lyrics, parse_provider_order,
 };
@@ -29,11 +32,17 @@ use super::lyrics_upstreams::{
 };
 use crate::events::EventQueue;
 
-const PROVIDER_COOLDOWN: Duration = Duration::from_secs(120);
+const PROVIDER_COOLDOWN_BASE_SECS: u64 = 120;
+const PROVIDER_COOLDOWN_MAX_SECS: u64 = 1800;
+const PROVIDER_COOLDOWN_MAX_SHIFT: u32 = 4;
 const TIMEOUT_YT_SUBTITLES: Duration = Duration::from_millis(2500);
 const WAVE_1_CONCURRENCY: usize = 10;
 const WAVE_2_DELAY: Duration = Duration::from_millis(120);
 const WORD_TIEBREAK_GRACE: Duration = Duration::from_millis(60);
+const DISK_CACHE_VERSION: u32 = 1;
+const DISK_CACHE_MAX_ENTRIES: usize = 300;
+const DISK_CACHE_MAX_BYTES: u64 = 25 * 1024 * 1024;
+const DISK_CACHE_MAX_ENTRY_BYTES: u64 = 2 * 1024 * 1024;
 
 const fn default_true() -> bool {
     true
@@ -66,6 +75,9 @@ pub struct LyricsFetchRequestJson {
     /// Prioritize syllable timing, then word timing, before falling back to line-synced sources.
     #[serde(default = "default_true")]
     pub find_word_timing: bool,
+    /// Comma-separated provider names to skip for this fetch (automatic lyric repair).
+    #[serde(default)]
+    pub exclude_providers: String,
 }
 
 /// Configuration JSON accepted by `vn_lyrics_configure_subtitles`.
@@ -82,17 +94,238 @@ pub struct SubtitleConfigJson {
 pub(crate) struct LyricsCacheKey {
     track: String,
     artist: String,
+    album: String,
     duration_seconds: i64,
     providers: String,
     spotify_track_id: String,
     youtube_video_id: String,
     find_word_timing: bool,
+    exclude_providers: String,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct LyricsCacheEntry {
     pub(crate) provider: String,
     pub(crate) lyrics: ParsedLyrics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiskLyricsEntry {
+    version: u32,
+    track: String,
+    artist: String,
+    album: String,
+    duration_seconds: i64,
+    provider: String,
+    sync_tier: String,
+    confidence: String,
+    saved_unix_secs: u64,
+    lyrics: ParsedLyrics,
+}
+
+fn fnv_mix(hash: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *hash ^= u64::from(byte);
+        *hash = hash.wrapping_mul(1_099_511_628_211);
+    }
+}
+
+fn disk_cache_hash(key: &LyricsCacheKey) -> u64 {
+    let mut hash = 1_469_598_103_934_665_603u64;
+    fnv_mix(&mut hash, key.track.trim().to_lowercase().as_bytes());
+    fnv_mix(&mut hash, b"\n");
+    fnv_mix(&mut hash, key.artist.trim().to_lowercase().as_bytes());
+    fnv_mix(&mut hash, b"\n");
+    fnv_mix(&mut hash, key.album.trim().to_lowercase().as_bytes());
+    fnv_mix(&mut hash, b"\n");
+    fnv_mix(&mut hash, key.duration_seconds.to_string().as_bytes());
+    hash
+}
+
+fn disk_cache_dir() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    if appdata.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(appdata).join("V-Notch").join("lyrics_cache"))
+}
+
+fn disk_cache_path_in(dir: &Path, key: &LyricsCacheKey) -> PathBuf {
+    dir.join(format!("{:016x}.json", disk_cache_hash(key)))
+}
+
+fn sync_tier_name(lyrics: &ParsedLyrics) -> String {
+    classify_sync_tier(lyrics, false).map_or_else(
+        || "none".to_owned(),
+        |tier| format!("{tier:?}").to_ascii_lowercase(),
+    )
+}
+
+fn confidence_name(lyrics: &ParsedLyrics, duration_seconds: i64) -> String {
+    candidate_match_confidence(lyrics, duration_seconds).map_or_else(
+        || "none".to_owned(),
+        |grade| format!("{grade:?}").to_ascii_lowercase(),
+    )
+}
+
+fn disk_cache_read_at(dir: &Path, key: &LyricsCacheKey) -> Option<LyricsCacheEntry> {
+    let path = disk_cache_path_in(dir, key);
+    let meta = fs::metadata(&path).ok()?;
+    if meta.len() > DISK_CACHE_MAX_ENTRY_BYTES {
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    let disk: DiskLyricsEntry = serde_json::from_slice(&bytes).ok()?;
+    if disk.version != DISK_CACHE_VERSION
+        || disk.lyrics.lines.is_empty()
+        || disk.duration_seconds != key.duration_seconds
+        || !disk.track.eq_ignore_ascii_case(key.track.trim())
+        || !disk.artist.eq_ignore_ascii_case(key.artist.trim())
+        || !disk.album.eq_ignore_ascii_case(key.album.trim())
+    {
+        return None;
+    }
+    Some(LyricsCacheEntry {
+        provider: disk.provider,
+        lyrics: disk.lyrics,
+    })
+}
+
+fn disk_cache_write_at(dir: &Path, key: &LyricsCacheKey, entry: &LyricsCacheEntry) -> bool {
+    if entry.lyrics.lines.is_empty() || fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs());
+    let disk = DiskLyricsEntry {
+        version: DISK_CACHE_VERSION,
+        track: key.track.trim().to_owned(),
+        artist: key.artist.trim().to_owned(),
+        album: key.album.trim().to_owned(),
+        duration_seconds: key.duration_seconds,
+        provider: entry.provider.clone(),
+        sync_tier: sync_tier_name(&entry.lyrics),
+        confidence: confidence_name(&entry.lyrics, key.duration_seconds),
+        saved_unix_secs: now,
+        lyrics: entry.lyrics.clone(),
+    };
+    let Ok(bytes) = serde_json::to_vec(&disk) else {
+        return false;
+    };
+    if bytes.len() as u64 > DISK_CACHE_MAX_ENTRY_BYTES {
+        return false;
+    }
+    let path = disk_cache_path_in(dir, key);
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, &bytes).is_err() {
+        return false;
+    }
+    let _ = fs::remove_file(&path);
+    if fs::rename(&tmp, &path).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return false;
+    }
+    prune_disk_cache(dir);
+    true
+}
+
+fn prune_disk_cache(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, SystemTime, u64)> = Vec::new();
+    let mut total_bytes = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+        total_bytes = total_bytes.saturating_add(meta.len());
+        files.push((path, modified, meta.len()));
+    }
+    if files.len() <= DISK_CACHE_MAX_ENTRIES && total_bytes <= DISK_CACHE_MAX_BYTES {
+        return;
+    }
+    files.sort_by_key(|(_, modified, _)| *modified);
+    let mut count = files.len();
+    for (path, _, len) in files {
+        if count <= DISK_CACHE_MAX_ENTRIES && total_bytes <= DISK_CACHE_MAX_BYTES {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            count = count.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(len);
+        }
+    }
+}
+
+fn disk_cache_read(key: &LyricsCacheKey) -> Option<LyricsCacheEntry> {
+    disk_cache_dir().and_then(|dir| disk_cache_read_at(&dir, key))
+}
+
+fn disk_cache_write(key: &LyricsCacheKey, entry: &LyricsCacheEntry) -> bool {
+    disk_cache_dir().is_some_and(|dir| disk_cache_write_at(&dir, key, entry))
+}
+
+fn lyrics_entry_rank(
+    key: &LyricsCacheKey,
+    entry: &LyricsCacheEntry,
+) -> (LyricsMatchConfidence, LyricsSyncTier) {
+    let confidence = candidate_match_confidence(&entry.lyrics, key.duration_seconds)
+        .unwrap_or(LyricsMatchConfidence::Unverified);
+    let tier = lyrics_entry_tier(key, entry);
+    (confidence, tier)
+}
+
+fn lyrics_entry_tier(key: &LyricsCacheKey, entry: &LyricsCacheEntry) -> LyricsSyncTier {
+    let detected = classify_sync_tier(&entry.lyrics, false).unwrap_or(LyricsSyncTier::Line);
+    if key.find_word_timing || detected < LyricsSyncTier::Line {
+        detected
+    } else {
+        LyricsSyncTier::Syllable
+    }
+}
+
+fn pick_winner_with_saved(
+    key: &LyricsCacheKey,
+    saved: Option<LyricsCacheEntry>,
+    fresh: Option<LyricsCacheEntry>,
+) -> Option<LyricsCacheEntry> {
+    match (saved, fresh) {
+        (Some(saved), Some(fresh)) => {
+            if lyrics_entry_rank(key, &fresh) > lyrics_entry_rank(key, &saved) {
+                Some(fresh)
+            } else {
+                Some(saved)
+            }
+        }
+        (Some(saved), None) => Some(saved),
+        (None, fresh) => fresh,
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct ProviderHealth {
+    consecutive_failures: u32,
+    cooldown_until: Option<Instant>,
+}
+
+fn cooldown_for_failures(consecutive_failures: u32) -> Duration {
+    let shift = consecutive_failures
+        .saturating_sub(1)
+        .min(PROVIDER_COOLDOWN_MAX_SHIFT);
+    let secs = PROVIDER_COOLDOWN_BASE_SECS
+        .saturating_mul(1u64 << shift)
+        .min(PROVIDER_COOLDOWN_MAX_SECS);
+    Duration::from_secs(secs)
 }
 
 #[derive(Debug, Clone)]
@@ -108,7 +341,7 @@ pub struct LyricsSessionHost {
     in_flight: Mutex<HashMap<LyricsCacheKey, Vec<u64>>>,
     sub_cache: Mutex<BoundedLruCache<String, SubtitleCacheEntry>>,
     sub_in_flight: Mutex<HashMap<String, Vec<u64>>>,
-    cooldowns: Mutex<HashMap<u8, Instant>>,
+    provider_health: Mutex<HashMap<u8, ProviderHealth>>,
     subtitle_cfg: Mutex<SubtitleConfigJson>,
     mxm_token: tokio::sync::Mutex<(String, Option<Instant>)>,
     pub(crate) queue: Arc<EventQueue<MediaEvent>>,
@@ -124,7 +357,7 @@ impl LyricsSessionHost {
             in_flight: Mutex::new(HashMap::new()),
             sub_cache: Mutex::new(BoundedLruCache::new(cap)),
             sub_in_flight: Mutex::new(HashMap::new()),
-            cooldowns: Mutex::new(HashMap::new()),
+            provider_health: Mutex::new(HashMap::new()),
             subtitle_cfg: Mutex::new(SubtitleConfigJson::default()),
             mxm_token: tokio::sync::Mutex::new((String::new(), None)),
             queue: resolve_media_queue(session_handle),
@@ -162,13 +395,27 @@ impl LyricsSessionHost {
             });
             return Ok(job_id);
         }
+        let disk_hit = if key.exclude_providers.is_empty() {
+            disk_cache_read(&key)
+        } else {
+            None
+        };
+        if let Some(ref hit) = disk_hit {
+            // Show the saved record at once; the network race can still replace it
+            // only when it finds a clearly better record.
+            let _ = self.queue.push(MediaEvent::LyricsPreview {
+                job_id,
+                provider: hit.provider.clone(),
+                lyrics: hit.lyrics.clone(),
+            });
+        }
         if self.try_coalesce_lyrics(&key, job_id) {
             return Ok(job_id);
         }
         let rt = runtime()?;
         let this = Arc::clone(self);
         rt.spawn(async move {
-            this.execute_lyrics_fetch(key, req).await;
+            this.execute_lyrics_fetch(key, req, disk_hit).await;
         });
         Ok(job_id)
     }
@@ -267,13 +514,9 @@ impl LyricsSessionHost {
         self: Arc<Self>,
         key: LyricsCacheKey,
         req: LyricsFetchRequestJson,
+        disk_hit: Option<LyricsCacheEntry>,
     ) {
-        let order: Vec<u8> = parse_provider_order(
-            (!req.provider_order.is_empty()).then_some(req.provider_order.as_str()),
-        )
-        .into_iter()
-        .filter(|&idx| !self.is_in_cooldown(idx))
-        .collect();
+        let order = self.active_provider_order(&req);
         let sub_cfg = self.subtitle_cfg.lock().clone();
         let ctx = Arc::new(SharedLookupContext::new(
             Arc::clone(&self),
@@ -281,11 +524,13 @@ impl LyricsSessionHost {
             key.spotify_track_id.clone(),
             sub_cfg,
         ));
-        let resolved = run_parallel_lyrics_race(&self, &key, &order, &ctx).await;
-        if let Some(ref hit) = resolved {
+        let fresh = run_parallel_lyrics_race(&self, &key, &order, &ctx).await;
+        let winner = pick_winner_with_saved(&key, disk_hit, fresh);
+        if let Some(ref hit) = winner {
             self.cache.lock().insert(key.clone(), hit.clone());
+            let _ = disk_cache_write(&key, hit);
         }
-        self.notify_lyrics_waiters(&key, resolved.as_ref());
+        self.notify_lyrics_waiters(&key, winner.as_ref());
     }
 
     pub(crate) fn notify_lyrics_preview(&self, key: &LyricsCacheKey, entry: &LyricsCacheEntry) {
@@ -367,16 +612,48 @@ impl LyricsSessionHost {
 
     fn is_in_cooldown(&self, provider_idx: u8) -> bool {
         let now = Instant::now();
-        self.cooldowns
+        self.provider_health
             .lock()
             .get(&provider_idx)
-            .is_some_and(|&until| now < until)
+            .and_then(|health| health.cooldown_until)
+            .is_some_and(|until| now < until)
+    }
+
+    pub(crate) fn record_provider_success(&self, provider_idx: u8) {
+        let mut health = self.provider_health.lock();
+        if let Some(entry) = health.get_mut(&provider_idx) {
+            entry.consecutive_failures = 0;
+            entry.cooldown_until = None;
+        }
     }
 
     pub(crate) fn mark_cooldown(&self, provider_idx: u8) {
-        self.cooldowns
-            .lock()
-            .insert(provider_idx, Instant::now() + PROVIDER_COOLDOWN);
+        let mut health = self.provider_health.lock();
+        let entry = health.entry(provider_idx).or_default();
+        entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
+        entry.cooldown_until = Some(Instant::now() + cooldown_for_failures(entry.consecutive_failures));
+    }
+
+    fn active_provider_order(&self, req: &LyricsFetchRequestJson) -> Vec<u8> {
+        let excluded: Vec<String> = req
+            .exclude_providers
+            .split(',')
+            .map(|name| name.trim().to_ascii_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect();
+        parse_provider_order(
+            (!req.provider_order.is_empty()).then_some(req.provider_order.as_str()),
+        )
+        .into_iter()
+        .filter(|&idx| !self.is_in_cooldown(idx))
+        .filter(|&idx| {
+            LyricsProvider::from_index(idx).is_some_and(|provider| {
+                !excluded
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(provider.as_str()))
+            })
+        })
+        .collect()
     }
 }
 
@@ -434,10 +711,14 @@ impl<'a> ParallelRaceCoordinator<'a> {
                 self.host.mark_cooldown(provider_idx);
                 None
             }
-            ProviderOutcome::Miss => None,
+            ProviderOutcome::Miss => {
+                self.host.record_provider_success(provider_idx);
+                None
+            }
         };
         let upgraded = match hit {
             Some((confidence, tier, entry)) => {
+                self.host.record_provider_success(provider_idx);
                 self.arb
                     .record_graded_outcome(rank_pos, confidence, Some((tier, entry)))
             }
@@ -596,11 +877,19 @@ fn build_cache_key(req: &LyricsFetchRequestJson) -> LyricsCacheKey {
     LyricsCacheKey {
         track: req.title.trim().to_owned(),
         artist: req.artist.trim().to_owned(),
+        album: req.album.trim().to_owned(),
         duration_seconds: req.duration_seconds,
         providers: normalized,
         spotify_track_id: spotify_id,
         youtube_video_id: req.youtube_video_id.trim().to_owned(),
         find_word_timing: req.find_word_timing,
+        exclude_providers: req
+            .exclude_providers
+            .split(',')
+            .map(|name| name.trim().to_ascii_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>()
+            .join(","),
     }
 }
 
@@ -740,6 +1029,7 @@ mod tests {
             spotify_track_id: String::new(),
             youtube_video_id: String::new(),
             find_word_timing: true,
+            exclude_providers: String::new(),
         };
         let host = LyricsSessionHost::new(0, 4);
         let key = build_cache_key(&req);
@@ -818,6 +1108,7 @@ mod tests {
             spotify_track_id: String::new(),
             youtube_video_id: String::new(),
             find_word_timing: true,
+            exclude_providers: String::new(),
         };
         let host = LyricsSessionHost::new(0, 4);
         let key = build_cache_key(&req);
@@ -879,6 +1170,123 @@ mod tests {
         assert!(!is_json3_caption_bytes(
             b"<transcript><text start=\"1\">hi</text></transcript>"
         ));
+    }
+
+    #[test]
+    fn excluding_providers_skips_them_and_changes_cache_key() {
+        let mut req = LyricsFetchRequestJson {
+            title: "Song".to_owned(),
+            artist: "Artist".to_owned(),
+            album: String::new(),
+            duration_seconds: 240,
+            provider_order: String::new(),
+            spotify_track_id: String::new(),
+            youtube_video_id: String::new(),
+            find_word_timing: true,
+            exclude_providers: String::new(),
+        };
+        let host = LyricsSessionHost::new(0, 4);
+        assert_eq!(host.active_provider_order(&req).len(), 19);
+        let full_key = build_cache_key(&req);
+        req.exclude_providers = "LRCLIB, binilyrics".to_owned();
+        let order = host.active_provider_order(&req);
+        assert!(!order.contains(&(LyricsProvider::Lrclib as u8)));
+        assert!(!order.contains(&(LyricsProvider::BiniLyrics as u8)));
+        assert_eq!(order.len(), 17);
+        assert_ne!(full_key, build_cache_key(&req));
+    }
+
+    fn fetch_req(title: &str, artist: &str, album: &str, duration: i64) -> LyricsFetchRequestJson {
+        LyricsFetchRequestJson {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            album: album.to_owned(),
+            duration_seconds: duration,
+            provider_order: String::new(),
+            spotify_track_id: String::new(),
+            youtube_video_id: String::new(),
+            find_word_timing: true,
+            exclude_providers: String::new(),
+        }
+    }
+
+    #[test]
+    fn disk_cache_round_trips_and_separates_album_versions() {
+        let dir = std::env::temp_dir().join(format!(
+            "vnotch-lyrics-disk-cache-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let req_a = fetch_req("Song", "Artist", "Album A", 300);
+        let key_a = build_cache_key(&req_a);
+        let entry = LyricsCacheEntry {
+            provider: "LRCLIB".to_owned(),
+            lyrics: parse_lyrics(b"[05:00.00]hello", false, LyricFormatKind::Lrc).unwrap(),
+        };
+        assert!(disk_cache_write_at(&dir, &key_a, &entry));
+        let loaded = disk_cache_read_at(&dir, &key_a).expect("saved entry loads");
+        assert_eq!(loaded.provider, "LRCLIB");
+        assert_eq!(loaded.lyrics.text, "hello");
+
+        let key_b = build_cache_key(&fetch_req("Song", "Artist", "Album B", 300));
+        assert_ne!(disk_cache_hash(&key_a), disk_cache_hash(&key_b));
+        assert!(disk_cache_read_at(&dir, &key_b).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_record_wins_unless_fresh_record_ranks_higher() {
+        let key = build_cache_key(&fetch_req("Song", "Artist", "", 300));
+        let saved = LyricsCacheEntry {
+            provider: "LRCLIB".to_owned(),
+            lyrics: parse_lyrics(b"[05:00.00]end here", false, LyricFormatKind::Lrc).unwrap(),
+        };
+        let worse = LyricsCacheEntry {
+            provider: "BiniLyrics".to_owned(),
+            lyrics: parse_lyrics(b"[03:00.00]short", false, LyricFormatKind::Lrc).unwrap(),
+        };
+        let better = LyricsCacheEntry {
+            provider: "BetterLyrics".to_owned(),
+            lyrics: parse_lyrics(
+                b"[05:00.00]<05:00.00>end <05:00.20>here",
+                false,
+                LyricFormatKind::Lrc,
+            )
+            .unwrap(),
+        };
+        let keep = pick_winner_with_saved(&key, Some(saved.clone()), Some(worse)).unwrap();
+        assert_eq!(keep.provider, "LRCLIB");
+        let keep_on_miss = pick_winner_with_saved(&key, Some(saved.clone()), None).unwrap();
+        assert_eq!(keep_on_miss.provider, "LRCLIB");
+        let upgrade = pick_winner_with_saved(&key, Some(saved), Some(better)).unwrap();
+        assert_eq!(upgrade.provider, "BetterLyrics");
+    }
+
+    #[test]
+    fn provider_cooldown_backs_off_and_resets_after_success() {
+        assert_eq!(cooldown_for_failures(1), Duration::from_secs(120));
+        assert_eq!(cooldown_for_failures(2), Duration::from_secs(240));
+        assert_eq!(cooldown_for_failures(3), Duration::from_secs(480));
+        assert_eq!(cooldown_for_failures(8), Duration::from_secs(1800));
+
+        let host = LyricsSessionHost::new(0, 4);
+        host.mark_cooldown(1);
+        host.mark_cooldown(1);
+        let failures = host
+            .provider_health
+            .lock()
+            .get(&1)
+            .map(|health| health.consecutive_failures);
+        assert_eq!(failures, Some(2));
+        assert!(host.is_in_cooldown(1));
+        host.record_provider_success(1);
+        assert!(!host.is_in_cooldown(1));
+        let failures_after = host
+            .provider_health
+            .lock()
+            .get(&1)
+            .map(|health| health.consecutive_failures);
+        assert_eq!(failures_after, Some(0));
     }
 
     #[test]

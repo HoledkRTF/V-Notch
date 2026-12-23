@@ -399,6 +399,7 @@ internal sealed class SourceAutoUpdateService
             return false;
         }
 
+        AppendLog($"Tools: git={git}, cargo={cargo}, dotnet={dotnet}.");
         Directory.CreateDirectory(_dataDir);
         WritePending(_pendingPath, new PendingSourceUpdate(targetSha, attempts, _utcNow()));
         File.WriteAllText(_scriptPath, ScriptContent, new UTF8Encoding(false));
@@ -506,6 +507,18 @@ internal sealed class SourceAutoUpdateService
     private static string? DefaultResolveTool(string name)
     {
         string fileName = name + ".exe";
+        var candidates = new List<string>();
+        if (name == "dotnet")
+        {
+            // Prefer the SDK root from DOTNET_ROOT; a machine-wide install can be
+            // runtime-only and have no SDK to build with.
+            string? dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+            if (!string.IsNullOrWhiteSpace(dotnetRoot))
+            {
+                candidates.Add(Path.Combine(dotnetRoot.Trim().Trim('"'), fileName));
+            }
+        }
+
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrEmpty(pathEnv))
         {
@@ -519,11 +532,7 @@ internal sealed class SourceAutoUpdateService
 
                 try
                 {
-                    string candidate = Path.Combine(trimmed, fileName);
-                    if (File.Exists(candidate))
-                    {
-                        return candidate;
-                    }
+                    candidates.Add(Path.Combine(trimmed, fileName));
                 }
                 catch
                 {
@@ -532,28 +541,23 @@ internal sealed class SourceAutoUpdateService
             }
         }
 
-        var extra = new List<string>();
-        string? dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
         if (name == "dotnet")
         {
-            if (!string.IsNullOrWhiteSpace(dotnetRoot))
-            {
-                extra.Add(Path.Combine(dotnetRoot, fileName));
-            }
-
-            extra.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", fileName));
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", fileName));
+            return ChooseDotnetWithSdk(candidates);
         }
-        else if (name == "cargo")
+
+        if (name == "cargo")
         {
-            extra.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cargo", "bin", fileName));
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cargo", "bin", fileName));
         }
         else if (name == "git")
         {
-            extra.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd", fileName));
-            extra.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Git", "cmd", fileName));
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd", fileName));
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Git", "cmd", fileName));
         }
 
-        foreach (string candidate in extra)
+        foreach (string candidate in candidates)
         {
             try
             {
@@ -569,6 +573,52 @@ internal sealed class SourceAutoUpdateService
         }
 
         return null;
+    }
+
+    internal static string? ChooseDotnetWithSdk(IEnumerable<string> candidates, Func<string, bool>? directoryHasSdk = null)
+    {
+        directoryHasSdk ??= static dir =>
+        {
+            try
+            {
+                string sdkDir = Path.Combine(dir, "sdk");
+                return Directory.Exists(sdkDir) && Directory.EnumerateDirectories(sdkDir).Any();
+            }
+            catch
+            {
+                return false;
+            }
+        };
+
+        string? firstExisting = null;
+        foreach (string candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (!File.Exists(candidate))
+                {
+                    continue;
+                }
+            }
+            catch
+            {
+                continue;
+            }
+
+            firstExisting ??= candidate;
+            string? directory = Path.GetDirectoryName(candidate);
+            if (!string.IsNullOrEmpty(directory) && directoryHasSdk(directory))
+            {
+                return candidate;
+            }
+        }
+
+        return firstExisting;
     }
 
     internal const string ScriptContent = """

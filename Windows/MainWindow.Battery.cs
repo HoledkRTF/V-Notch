@@ -32,6 +32,7 @@ public partial class MainWindow
         void ApplyMotionPreference()
         {
             RefreshAmbientAnimations();
+            RefreshPixelPetMotionPreference();
             if (!AnimationConfig.ReduceMotion) return;
             SetVolumeFill(VolumeBarScale, (double)VolumeBarScale.GetAnimationBaseValue(ScaleTransform.ScaleXProperty));
             SetVolumeFill(VolumeIndicatorScale, (double)VolumeIndicatorScale.GetAnimationBaseValue(ScaleTransform.ScaleXProperty));
@@ -75,6 +76,7 @@ public partial class MainWindow
         bool lowBattery = battery.HasBattery && battery.Percentage is >= 0 and <= 20 && !battery.IsPowerConnected;
         bool charging = battery.HasBattery && battery.IsCharging && !battery.IsFullyCharged;
         bool externalPower = battery.IsPowerConnected && !charging;
+        SetPixelPetBatteryState(charging, lowBattery);
         UpdateBatteryGlyphOpacity();
         AnimateBrushTransition(BatteryPercent, lowBattery ? _brushLowBattery : UiPalette.PrimaryBrush);
         AnimateChargingBolt(charging);

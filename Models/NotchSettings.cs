@@ -66,6 +66,12 @@ public partial class NotchSettings : IJsonOnDeserialized
     private int _clipboardCaptureDelay = 250;
     public int ClipboardCaptureDelay { get => _clipboardCaptureDelay; set => _clipboardCaptureDelay = ClampInt(value, 100, 2000); }
     public string ClipboardHotkey { get; set; } = "";
+    public string ToggleNotchHotkey { get; set; } = "";
+    public string KeepAwakeHotkey { get; set; } = "";
+    public string MuteMicHotkey { get; set; } = "";
+    public string TimerHotkey { get; set; } = "";
+    private int _keepAwakeMinutes = 0;
+    public int KeepAwakeMinutes { get => _keepAwakeMinutes; set => _keepAwakeMinutes = ClampInt(value, 0, 240); }
 
     public string TranslationModelId { get; set; } = "small100-int8-v1";
     public bool EnableLiveTranslation { get; set; } = false;
@@ -151,6 +157,7 @@ public partial class NotchSettings : IJsonOnDeserialized
     public double? DebugWindowY { get; set; }
 
     public bool EnableIdleAutoHide { get; set; } = false;
+    public bool ShowPixelPet { get; set; } = true;
     public int IdleAutoHideDelay { get; set; } = 5000;
 
     public bool ShowMusicNotifications { get; set; } = true;
@@ -241,6 +248,7 @@ public partial class NotchSettings : IJsonOnDeserialized
     public bool EnableBrowserUrlInspection { get; set; } = true;
     public bool EnablePrivacyIndicators { get; set; } = true;
     public bool EnableDiagnosticLogging { get; set; } = true;
+    public bool ScrubDiagnosticLogs { get; set; } = true;
     public bool EnableSpotlightHistory { get; set; } = true;
 
     [JsonExtensionData]

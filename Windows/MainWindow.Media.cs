@@ -133,6 +133,7 @@ public partial class MainWindow
 
         MusicViz.TrackId = info?.GetSignature() ?? "";
         MusicViz.IsPlaying = info?.IsPlaying ?? false;
+        UpdatePixelPetState();
     }
 
     private bool TryMergeIncomingMediaState(MediaInfo info, bool isThumbnailOnlyUpdate)
@@ -682,6 +683,11 @@ public partial class MainWindow
     private void ShowMusicVisualizer(bool animate = true, Duration? duration = null)
     {
         if (_cleanedUp || _compactPillArbiter.IsDisposed) return;
+        if (_compactPausedPetVisible)
+        {
+            MusicViz.Visibility = Visibility.Collapsed;
+            return;
+        }
         EnsureCompactPresentationGuard();
         long revision = _compactPillArbiter.Revision;
         if (!_compactPillArbiter.CanRestoreMedia(revision)) return;

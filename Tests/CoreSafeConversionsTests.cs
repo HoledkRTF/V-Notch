@@ -79,7 +79,9 @@ public sealed class CoreSafeConversionsTests
             "LRCLIB",
             "Musixmatch",
             "Genius",
-            "Qobuzify"
+            "Qobuzify",
+            "NetEase",
+            "QQ Music"
         ];
 
         Assert.Equal(expectedDefault, LyricsProviderOrder.Normalize(null));
@@ -96,7 +98,7 @@ public sealed class CoreSafeConversionsTests
             [
                 "LyricsPlus", "LRCLIB", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato",
                 "PaxSenix", "PaxSenix: Spotify", "PaxSenix: Musixmatch", "SimpMusic", "Unison",
-                "YouTube captions", "YouTube Music", "Megalobiz", "KuGou", "Musixmatch", "Genius", "Qobuzify"
+                "YouTube captions", "YouTube Music", "Megalobiz", "KuGou", "Musixmatch", "Genius", "Qobuzify", "NetEase", "QQ Music"
             ],
             custom);
         Assert.Equal(expectedDefault, LyricsProviderOrder.Normalize(string.Join(',', expectedDefault[..^1])));

@@ -38,6 +38,18 @@ public sealed class SettingsServiceAsyncTests : IDisposable
     }
 
     [Fact]
+    public void PixelPetAndDiagnosticScrubFlagsPersistThroughNativeStore()
+    {
+        using var directory = new TempFolder();
+        string path = Path.Combine(directory.Path, "settings.json");
+        using var service = new SettingsService(path);
+        service.Save(new NotchSettings { ShowPixelPet = false, ScrubDiagnosticLogs = false });
+        var loaded = service.Load();
+        Assert.False(loaded.ShowPixelPet);
+        Assert.False(loaded.ScrubDiagnosticLogs);
+    }
+
+    [Fact]
     public async Task SaveAsync_ViaInterface_ExecutesAsynchronouslyAndPersists()
     {
         ISettingsService interfaceRef = _service;

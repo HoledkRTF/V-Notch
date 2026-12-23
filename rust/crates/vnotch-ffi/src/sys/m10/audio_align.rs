@@ -252,6 +252,7 @@ async fn run_audio_align(
         }
     };
 
+    let reference_duration_secs = reference.duration_secs();
     let capture_format = format;
     let alignment = spawn_blocking(move || {
         let mono = raw_pcm_to_mono(&raw, &capture_format);
@@ -310,6 +311,7 @@ async fn run_audio_align(
         confidence: hit.confidence,
         playback_position_sec: effective_pos,
         studio_video_id,
+        reference_duration_secs,
         capture_delay_ms,
         first_audible_delay_ms,
         reason: String::new(),
@@ -335,6 +337,7 @@ fn emit_failure(
         confidence: 0.0,
         playback_position_sec,
         studio_video_id: String::new(),
+        reference_duration_secs: 0.0,
         capture_delay_ms: 0,
         first_audible_delay_ms: 0,
         reason,

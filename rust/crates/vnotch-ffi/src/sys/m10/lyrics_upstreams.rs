@@ -10,7 +10,8 @@ use vnotch_core::foundation::catalog::{CatalogKind, CatalogQuery, catalog_select
 use vnotch_core::foundation::catalog_match::lyrics_normalize_for_matching;
 use vnotch_core::lyrics::{
     LyricFormatKind, LyricsLookupMeta, LyricsProvider, LyricsSyncTier, MusixmatchMacroResult,
-    ParsedLyrics, ProviderPayloadResult, classify_sync_tier, decode_krc_to_utf8,
+    ParsedLyrics, ProviderPayloadResult, classify_sync_tier, decode_html_entities,
+    decode_krc_to_utf8,
     extract_genius_lyrics_html, extract_genius_song_url, extract_megalobiz_href,
     extract_megalobiz_lrc, extract_ytm_lyrics_browse_id, extract_ytm_search_video_id,
     generate_search_candidates, lyrics_candidate_matches, lyrics_payload_matches, parse_lyrics,
@@ -115,6 +116,8 @@ async fn dispatch_provider(
         LyricsProvider::YouTubeMusic => fetch_yt_music_provider(client, ctx).await,
         LyricsProvider::Megalobiz => fetch_megalobiz(client, ctx).await,
         LyricsProvider::KuGou => fetch_kugou(client, &ctx.req).await,
+        LyricsProvider::NetEase => fetch_netease(client, ctx).await,
+        LyricsProvider::QqMusic => fetch_qq_music(client, ctx).await,
         LyricsProvider::Lrclib => fetch_lrclib_candidates(client, &ctx.req).await,
         LyricsProvider::Musixmatch => fetch_musixmatch_direct(client, ctx).await,
         LyricsProvider::Genius => fetch_genius(client, ctx).await,
@@ -122,20 +125,78 @@ async fn dispatch_provider(
     }
 }
 
+const BETTERLYRICS_PRIMARY: &str = "https://lyrics-api.boidu.dev/getLyrics";
+const BETTERLYRICS_MIRROR: &str = "https://api.betterlyrics.org/getLyrics";
+const BETTERLYRICS_PORTATO: &str = "https://lyrics-api.boidu.dev/qq/getLyrics";
+const BETTERLYRICS_KUGOU: &str = "https://lyrics-api.boidu.dev/kugou/getLyrics";
+const BINILYRICS_BASES: [&str; 2] = ["https://lyrics-api.binimum.org/", "https://lrc.red/api/v1"];
+const NETEASE_SEARCH: &str = "https://music.163.com/api/search/get/web";
+const NETEASE_LYRIC: &str = "https://music.163.com/api/song/lyric";
+const NETEASE_REFERER: &str = "https://music.163.com/";
+const QQ_SEARCH: &str = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp";
+const QQ_LYRIC: &str = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg";
+const QQ_REFERER: &str = "https://y.qq.com/portal/player.html";
+
 async fn fetch_betterlyrics_variant(
     provider: LyricsProvider,
     client: &Client,
     ctx: &SharedLookupContext,
 ) -> ProviderOutcome {
-    let (url, name) = if matches!(provider, LyricsProvider::BetterLyricsPortato) {
-        (
-            "https://lyrics-api.boidu.dev/qq/getLyrics",
+    if matches!(provider, LyricsProvider::BetterLyricsPortato) {
+        let primary = fetch_betterlyrics_endpoint(
+            client,
+            ctx,
+            BETTERLYRICS_PORTATO,
             "BetterLyrics Portato",
+            true,
         )
-    } else {
-        ("https://lyrics-api.boidu.dev/getLyrics", "BetterLyrics")
-    };
-    fetch_betterlyrics(client, ctx, url, name).await
+        .await;
+        if matches!(primary, ProviderOutcome::Hit(_)) {
+            return primary;
+        }
+        // The QQ endpoint often needs a key on cache misses. The KuGou endpoint
+        // serves some of the same cached songs without a key.
+        let fallback = fetch_betterlyrics_endpoint(
+            client,
+            ctx,
+            BETTERLYRICS_KUGOU,
+            "BetterLyrics Portato",
+            false,
+        )
+        .await;
+        return combine_provider_outcomes(primary, fallback);
+    }
+    let primary = fetch_betterlyrics_endpoint(
+        client,
+        ctx,
+        BETTERLYRICS_PRIMARY,
+        "BetterLyrics",
+        true,
+    )
+    .await;
+    if matches!(primary, ProviderOutcome::Hit(_)) || matches!(primary, ProviderOutcome::Miss) {
+        return primary;
+    }
+    let fallback = fetch_betterlyrics_endpoint(
+        client,
+        ctx,
+        BETTERLYRICS_MIRROR,
+        "BetterLyrics",
+        true,
+    )
+    .await;
+    combine_provider_outcomes(primary, fallback)
+}
+
+/// Combines a primary outcome with a fallback host result. A healthy miss on either
+/// host counts as a healthy provider so one dead mirror does not cool down the name.
+fn combine_provider_outcomes(primary: ProviderOutcome, fallback: ProviderOutcome) -> ProviderOutcome {
+    match (&primary, &fallback) {
+        (_, ProviderOutcome::Hit(_)) => fallback,
+        (ProviderOutcome::Hit(_), _) | (ProviderOutcome::Miss, _) => primary,
+        (ProviderOutcome::Cooldown, ProviderOutcome::Cooldown) => ProviderOutcome::Cooldown,
+        (ProviderOutcome::Cooldown, ProviderOutcome::Miss) => fallback,
+    }
 }
 
 fn should_cooldown_status(status: StatusCode) -> bool {
@@ -163,18 +224,31 @@ fn is_safe_public_https(url: &Url) -> bool {
 
 async fn get_https_bytes(
     client: &Client,
+    url: Url,
+    ua: Option<&str>,
+    timeout: Duration,
+) -> Result<Option<Vec<u8>>, ()> {
+    get_https_bytes_with_headers(client, url, ua, &[], timeout).await
+}
+
+async fn get_https_bytes_with_headers(
+    client: &Client,
     mut url: Url,
     ua: Option<&str>,
+    headers: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<Option<Vec<u8>>, ()> {
     for _ in 0..=3 {
         if !is_safe_public_https(&url) {
             return Ok(None);
         }
-        let req = ua.map_or_else(
-            || client.get(url.clone()),
-            |a| client.get(url.clone()).header("User-Agent", a),
-        );
+        let mut req = client.get(url.clone());
+        if let Some(agent) = ua {
+            req = req.header("User-Agent", agent);
+        }
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
         let Ok(resp) = req.timeout(timeout).send().await else {
             return Err(());
         };
@@ -281,45 +355,62 @@ fn binilyrics_lookup_attempts(req: &LyricsFetchRequestJson) -> Vec<(String, Stri
 
 async fn fetch_binilyrics(client: &Client, req: &LyricsFetchRequestJson) -> ProviderOutcome {
     let dur = req.duration_seconds.max(0).to_string();
-    for (title, artist, album) in binilyrics_lookup_attempts(req) {
-        let Ok(url) = Url::parse_with_params(
-            "https://lyrics-api.binimum.org/",
-            &[
-                ("track", title.as_str()),
-                ("artist", artist.as_str()),
-                ("album", album.as_str()),
-                ("duration", dur.as_str()),
-            ],
-        ) else {
-            continue;
-        };
-        let Ok(maybe) = get_https_bytes(client, url, None, TIMEOUT_FAST).await else {
-            return ProviderOutcome::Cooldown;
-        };
-        let Some(bytes) = maybe else {
-            continue;
-        };
-        let root = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-        if let Some(results) = root
-            .as_ref()
-            .and_then(|v| v.get("results"))
-            .and_then(serde_json::Value::as_array)
-        {
-            let Some(target) = choose_binilyrics_url(results, lookup_meta(req)) else {
+    let attempts = binilyrics_lookup_attempts(req);
+    let mut saw_healthy_response = false;
+    let mut saw_transport_error = false;
+    'base: for base in BINILYRICS_BASES {
+        for (title, artist, album) in &attempts {
+            let Ok(url) = Url::parse_with_params(
+                base,
+                &[
+                    ("track", title.as_str()),
+                    ("artist", artist.as_str()),
+                    ("album", album.as_str()),
+                    ("duration", dur.as_str()),
+                ],
+            ) else {
                 continue;
             };
-            let Ok(target_url) = Url::parse(&target) else {
+            let maybe = match get_https_bytes(client, url, None, TIMEOUT_FAST).await {
+                Ok(bytes) => {
+                    saw_healthy_response = true;
+                    bytes
+                }
+                Err(()) => {
+                    saw_transport_error = true;
+                    continue 'base;
+                }
+            };
+            let Some(bytes) = maybe else {
                 continue;
             };
-            let Ok(Some(ttml)) = get_https_bytes(client, target_url, None, TIMEOUT_FAST).await
-            else {
-                return ProviderOutcome::Cooldown;
-            };
-            return wrap_payload_outcome("BiniLyrics", parse_structured_lyrics_payload(&ttml));
+            let root = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+            if let Some(results) = root
+                .as_ref()
+                .and_then(|v| v.get("results"))
+                .and_then(serde_json::Value::as_array)
+            {
+                let Some(target) = choose_binilyrics_url(results, lookup_meta(req)) else {
+                    continue;
+                };
+                let Ok(target_url) = Url::parse(&target) else {
+                    continue;
+                };
+                let Ok(Some(ttml)) = get_https_bytes(client, target_url, None, TIMEOUT_FAST).await
+                else {
+                    saw_transport_error = true;
+                    continue 'base;
+                };
+                return wrap_payload_outcome("BiniLyrics", parse_structured_lyrics_payload(&ttml));
+            }
+            return resolve_structured_or_redirect(client, "BiniLyrics", &bytes, None).await;
         }
-        return resolve_structured_or_redirect(client, "BiniLyrics", &bytes, None).await;
     }
-    ProviderOutcome::Miss
+    if saw_transport_error && !saw_healthy_response {
+        ProviderOutcome::Cooldown
+    } else {
+        ProviderOutcome::Miss
+    }
 }
 
 fn choose_binilyrics_url(
@@ -374,23 +465,26 @@ fn choose_binilyrics_url(
     best.map(|(_, _, url)| url)
 }
 
-async fn fetch_betterlyrics(
+async fn fetch_betterlyrics_endpoint(
     client: &Client,
     ctx: &SharedLookupContext,
     endpoint: &str,
     name: &str,
+    include_album_and_video: bool,
 ) -> ProviderOutcome {
     let dur = ctx.req.duration_seconds.max(0).to_string();
     let title = strip_title_extras(&ctx.req.title, false);
     let mut params = vec![
         ("s", title.as_str()),
         ("a", ctx.req.artist.trim()),
-        ("al", ctx.req.album.trim()),
         ("d", dur.as_str()),
     ];
-    let vid = ctx.req.youtube_video_id.trim();
-    if !vid.is_empty() {
-        params.push(("v", vid));
+    if include_album_and_video {
+        params.push(("al", ctx.req.album.trim()));
+        let vid = ctx.req.youtube_video_id.trim();
+        if !vid.is_empty() {
+            params.push(("v", vid));
+        }
     }
     let Ok(url) = Url::parse_with_params(endpoint, &params) else {
         return ProviderOutcome::Miss;
@@ -989,9 +1083,248 @@ fn parse_kugou_download_bytes(dl_bytes: &[u8], is_krc: bool) -> ProviderOutcome 
     }
 }
 
+async fn fetch_netease(client: &Client, ctx: &SharedLookupContext) -> ProviderOutcome {
+    let req = &ctx.req;
+    for (title, artist) in provider_search_queries(req) {
+        let query = format!("{} {}", title.trim(), artist.trim());
+        let Ok(search_url) = Url::parse_with_params(
+            NETEASE_SEARCH,
+            &[
+                ("csrf_token", ""),
+                ("s", query.trim()),
+                ("type", "1"),
+                ("offset", "0"),
+                ("total", "true"),
+                ("limit", "10"),
+            ],
+        ) else {
+            continue;
+        };
+        let maybe = match get_https_bytes_with_headers(
+            client,
+            search_url,
+            Some(BROWSER_UA),
+            &[("Referer", NETEASE_REFERER)],
+            TIMEOUT_FAST,
+        )
+        .await
+        {
+            Ok(bytes) => bytes,
+            Err(()) => return ProviderOutcome::Cooldown,
+        };
+        let Some(bytes) = maybe else {
+            continue;
+        };
+        let Ok(sel) = catalog_select(&bytes, CatalogKind::NetEaseId, &catalog_query(req)) else {
+            continue;
+        };
+        if sel.id <= 0 {
+            continue;
+        }
+        let id = sel.id.to_string();
+        let Ok(lyric_url) = Url::parse_with_params(
+            NETEASE_LYRIC,
+            &[
+                ("id", id.as_str()),
+                ("lv", "1"),
+                ("tv", "1"),
+                ("yv", "1"),
+                ("lrc", "1"),
+                ("kv", "1"),
+                ("rv", "1"),
+            ],
+        ) else {
+            continue;
+        };
+        let maybe = match get_https_bytes_with_headers(
+            client,
+            lyric_url,
+            Some(BROWSER_UA),
+            &[("Referer", NETEASE_REFERER)],
+            TIMEOUT_FAST,
+        )
+        .await
+        {
+            Ok(bytes) => bytes,
+            Err(()) => return ProviderOutcome::Cooldown,
+        };
+        let Some(bytes) = maybe else {
+            continue;
+        };
+        let out = parse_netease_lyric_payload(&bytes);
+        if !matches!(out, ProviderOutcome::Miss) {
+            return out;
+        }
+    }
+    ProviderOutcome::Miss
+}
+
+fn parse_netease_lyric_payload(bytes: &[u8]) -> ProviderOutcome {
+    let Ok(parsed) = parse_lyrics(bytes, false, LyricFormatKind::NetEaseJson) else {
+        return ProviderOutcome::Miss;
+    };
+    wrap_parsed_lyrics("NetEase", parsed, false)
+}
+
+async fn fetch_qq_music(client: &Client, ctx: &SharedLookupContext) -> ProviderOutcome {
+    let req = &ctx.req;
+    for (title, artist) in provider_search_queries(req) {
+        let query = format!("{} {}", title.trim(), artist.trim());
+        let Ok(search_url) = Url::parse_with_params(
+            QQ_SEARCH,
+            &[
+                ("w", query.trim()),
+                ("format", "json"),
+                ("p", "1"),
+                ("n", "10"),
+                ("cr", "1"),
+                ("new_json", "1"),
+            ],
+        ) else {
+            continue;
+        };
+        let maybe = match get_https_bytes_with_headers(
+            client,
+            search_url,
+            Some(BROWSER_UA),
+            &[("Referer", QQ_REFERER)],
+            TIMEOUT_FAST,
+        )
+        .await
+        {
+            Ok(bytes) => bytes,
+            Err(()) => return ProviderOutcome::Cooldown,
+        };
+        let Some(bytes) = maybe else {
+            continue;
+        };
+        let Ok(sel) = catalog_select(&bytes, CatalogKind::QqSongMid, &catalog_query(req)) else {
+            continue;
+        };
+        if sel.text.is_empty() {
+            continue;
+        }
+        let Ok(lyric_url) = Url::parse_with_params(
+            QQ_LYRIC,
+            &[
+                ("songmid", sel.text.as_str()),
+                ("format", "json"),
+                ("g_tk", "5381"),
+                ("loginUin", "0"),
+                ("hostUin", "0"),
+                ("platform", "yqq"),
+                ("needNewCode", "0"),
+            ],
+        ) else {
+            continue;
+        };
+        let maybe = match get_https_bytes_with_headers(
+            client,
+            lyric_url,
+            Some(BROWSER_UA),
+            &[("Referer", QQ_REFERER)],
+            TIMEOUT_FAST,
+        )
+        .await
+        {
+            Ok(bytes) => bytes,
+            Err(()) => return ProviderOutcome::Cooldown,
+        };
+        let Some(bytes) = maybe else {
+            continue;
+        };
+        let out = parse_qq_lyric_payload(&bytes);
+        if !matches!(out, ProviderOutcome::Miss) {
+            return out;
+        }
+    }
+    ProviderOutcome::Miss
+}
+
+fn provider_search_queries(req: &LyricsFetchRequestJson) -> Vec<(String, String)> {
+    let mut queries = generate_search_candidates(&req.title, &req.artist);
+    if queries.is_empty() {
+        queries.push((req.title.trim().to_owned(), String::new()));
+    }
+    queries
+}
+
+fn parse_qq_lyric_payload(bytes: &[u8]) -> ProviderOutcome {
+    let Ok(root) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return ProviderOutcome::Miss;
+    };
+    let code = root
+        .get("code")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or_else(|| {
+            root.get("retcode")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0)
+        });
+    if code != 0 {
+        return ProviderOutcome::Miss;
+    }
+    let Some(lyric_raw) = root
+        .get("lyric")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return ProviderOutcome::Miss;
+    };
+    let lyric = decode_qq_text(lyric_raw);
+    if lyric.trim().is_empty() {
+        return ProviderOutcome::Miss;
+    }
+    let trans = root
+        .get("trans")
+        .and_then(serde_json::Value::as_str)
+        .map(decode_qq_text)
+        .unwrap_or_default();
+    let envelope = serde_json::json!({
+        "lrc": { "lyric": lyric },
+        "tlyric": { "lyric": trans }
+    });
+    let Ok(json) = serde_json::to_vec(&envelope) else {
+        return ProviderOutcome::Miss;
+    };
+    let Ok(parsed) = parse_lyrics(&json, false, LyricFormatKind::NetEaseJson) else {
+        return ProviderOutcome::Miss;
+    };
+    wrap_parsed_lyrics("QQ Music", parsed, false)
+}
+
+fn decode_qq_text(raw: &str) -> String {
+    let decoded = decode_base64(raw.trim()).map_or_else(
+        || raw.to_owned(),
+        |bytes| String::from_utf8_lossy(&bytes).into_owned(),
+    );
+    decode_html_entities(&decoded)
+}
+
+fn lrclib_search_candidates(title: &str, artist: &str) -> Vec<(String, String)> {
+    // Try the exact title first. LRCLIB search matches the full track name, so
+    // stripping a parenthetical can hide a record that includes it
+    // (e.g. a mashup title with the mix name in brackets).
+    let raw_title = title.trim();
+    let raw_artist = artist.trim();
+    let mut candidates: Vec<(String, String)> = Vec::new();
+    if !raw_title.is_empty() {
+        candidates.push((raw_title.to_owned(), raw_artist.to_owned()));
+    }
+    for (q_title, q_artist) in generate_search_candidates(raw_title, raw_artist) {
+        if !candidates.iter().any(|(ct, ca)| {
+            ct.eq_ignore_ascii_case(&q_title) && ca.eq_ignore_ascii_case(&q_artist)
+        }) {
+            candidates.push((q_title, q_artist));
+        }
+    }
+    candidates
+}
+
 async fn fetch_lrclib_candidates(client: &Client, req: &LyricsFetchRequestJson) -> ProviderOutcome {
-    for (q_title, q_artist) in generate_search_candidates(&req.title, &req.artist) {
-        let out = fetch_lrclib_one(client, (&q_title, &q_artist), req).await;
+    let candidates = lrclib_search_candidates(&req.title, &req.artist);
+    for (q_title, q_artist) in &candidates {
+        let out = fetch_lrclib_one(client, (q_title.as_str(), q_artist.as_str()), req).await;
         if !matches!(out, ProviderOutcome::Miss) {
             return out;
         }
@@ -1472,6 +1805,56 @@ mod tests {
     }
 
     #[test]
+    fn betterlyrics_kugou_payload_and_auth_error_are_classified() {
+        let kugou = br#"{"lyrics":"[00:01.00]hello\n[00:05.00]world"}"#;
+        assert!(matches!(
+            parse_structured_lyrics_payload(kugou),
+            vnotch_core::lyrics::ProviderPayloadResult::Parsed(LyricsSyncTier::Line, ref parsed)
+                if parsed.lines.len() == 2
+        ));
+        let auth = br#"{"error":"API key required","message":"Uncached queries require a valid API key"}"#;
+        assert_eq!(
+            parse_structured_lyrics_payload(auth),
+            vnotch_core::lyrics::ProviderPayloadResult::Empty
+        );
+        assert!(matches!(
+            wrap_payload_outcome("BetterLyrics Portato", parse_structured_lyrics_payload(auth)),
+            ProviderOutcome::Miss
+        ));
+    }
+
+    #[test]
+    fn fallback_outcomes_keep_healthy_primary_and_use_fallback_hit() {
+        let hit = || ProviderOutcome::Hit(ProviderHit {
+            tier: LyricsSyncTier::Line,
+            entry: LyricsCacheEntry {
+                provider: "BetterLyrics".to_owned(),
+                lyrics: ParsedLyrics::default(),
+            },
+        });
+        assert!(matches!(
+            combine_provider_outcomes(ProviderOutcome::Miss, ProviderOutcome::Cooldown),
+            ProviderOutcome::Miss
+        ));
+        assert!(matches!(
+            combine_provider_outcomes(ProviderOutcome::Cooldown, hit()),
+            ProviderOutcome::Hit(_)
+        ));
+        assert!(matches!(
+            combine_provider_outcomes(ProviderOutcome::Miss, hit()),
+            ProviderOutcome::Hit(_)
+        ));
+        assert!(matches!(
+            combine_provider_outcomes(ProviderOutcome::Cooldown, ProviderOutcome::Cooldown),
+            ProviderOutcome::Cooldown
+        ));
+        assert!(matches!(
+            combine_provider_outcomes(ProviderOutcome::Cooldown, ProviderOutcome::Miss),
+            ProviderOutcome::Miss
+        ));
+    }
+
+    #[test]
     fn binilyrics_retries_without_album_and_with_primary_artist_when_needed() {
         let req = |artist: &str, album: &str| LyricsFetchRequestJson {
             title: "Idol".to_owned(),
@@ -1482,6 +1865,7 @@ mod tests {
             spotify_track_id: String::new(),
             youtube_video_id: String::new(),
             find_word_timing: true,
+            exclude_providers: String::new(),
         };
         assert_eq!(
             binilyrics_lookup_attempts(&req("YOASOBI", "THE BOOK")),
@@ -1501,6 +1885,28 @@ mod tests {
             binilyrics_lookup_attempts(&req("YOASOBI", "")),
             vec![("Idol".to_owned(), "YOASOBI".to_owned(), String::new())]
         );
+    }
+
+    #[test]
+    fn lrclib_search_candidates_try_the_exact_title_first() {
+        let candidates = lrclib_search_candidates(
+            "I Smoked Away My Brain (I'm God x Demons Mashup)",
+            "A$AP Rocky",
+        );
+        assert_eq!(
+            candidates.first(),
+            Some(&(
+                "I Smoked Away My Brain (I'm God x Demons Mashup)".to_owned(),
+                "A$AP Rocky".to_owned()
+            ))
+        );
+        let lowered: Vec<(String, String)> = candidates
+            .iter()
+            .map(|(t, a)| (t.to_lowercase(), a.to_lowercase()))
+            .collect();
+        let unique: std::collections::HashSet<_> = lowered.iter().collect();
+        assert_eq!(unique.len(), candidates.len());
+        assert!(lrclib_search_candidates("   ", "Artist").is_empty());
     }
 
     #[test]
@@ -1605,5 +2011,52 @@ mod tests {
             qobuzify_parse_and_validate(&bytes, meta, true),
             ProviderOutcome::Hit(_)
         ));
+    }
+
+    #[test]
+    fn netease_lyric_payload_parses_word_timing_and_translation() {
+        use vnotch_core::lyrics::parser::AUX_KIND_TRANSLATION;
+        let payload = serde_json::json!({
+            "lrc": {"lyric": "[00:01.00]hello\n[00:05.00]world"},
+            "tlyric": {"lyric": "[00:01.00]xin chao\n[00:05.00]the gioi"},
+            "yrc": {"lyric": "[1000,2000](1000,500,0)hel(1500,500,0)lo\n[5000,2000](5000,1000,0)world"}
+        });
+        let bytes = serde_json::to_vec(&payload).unwrap();
+        let ProviderOutcome::Hit(hit) = parse_netease_lyric_payload(&bytes) else {
+            panic!("NetEase hit expected");
+        };
+        assert_eq!(hit.entry.provider, "NetEase");
+        assert!(hit.tier >= LyricsSyncTier::Word);
+        assert_eq!(hit.entry.lyrics.lines.len(), 2);
+        assert!(hit.entry.lyrics.lines[0].word_count > 0);
+        assert_eq!(
+            hit.entry.lyrics.line_aux(0, AUX_KIND_TRANSLATION),
+            Some("xin chao")
+        );
+        assert_eq!(
+            hit.entry.lyrics.line_aux(1, AUX_KIND_TRANSLATION),
+            Some("the gioi")
+        );
+    }
+
+    #[test]
+    fn qq_music_payload_decodes_base64_lrc_and_translation() {
+        use vnotch_core::lyrics::parser::AUX_KIND_TRANSLATION;
+        let payload = serde_json::json!({
+            "code": 0,
+            "retcode": 0,
+            "lyric": "WzAwOjAxLjAwXWhlbGxvClswMDowNS4wMF13b3JsZA==",
+            "trans": "WzAwOjAxLjAwXXhpbiBjaGFvClswMDowNS4wMF10aGUgZ2lvaQ=="
+        });
+        let bytes = serde_json::to_vec(&payload).unwrap();
+        let ProviderOutcome::Hit(hit) = parse_qq_lyric_payload(&bytes) else {
+            panic!("QQ Music hit expected");
+        };
+        assert_eq!(hit.entry.provider, "QQ Music");
+        assert_eq!(hit.tier, LyricsSyncTier::Line);
+        assert_eq!(hit.entry.lyrics.line_aux(0, AUX_KIND_TRANSLATION), Some("xin chao"));
+        assert_eq!(hit.entry.lyrics.line_aux(1, AUX_KIND_TRANSLATION), Some("the gioi"));
+        let error = serde_json::to_vec(&serde_json::json!({"retcode": -1901})).unwrap();
+        assert!(matches!(parse_qq_lyric_payload(&error), ProviderOutcome::Miss));
     }
 }

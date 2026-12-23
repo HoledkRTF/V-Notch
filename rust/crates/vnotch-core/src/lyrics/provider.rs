@@ -4,7 +4,7 @@ use super::matching::{clean_artist_span, is_generic_platform_name, strip_title_e
 use super::parser::ParsedLyrics;
 
 /// Total number of supported lyrics providers.
-pub const LYRICS_PROVIDER_COUNT: usize = 17;
+pub const LYRICS_PROVIDER_COUNT: usize = 19;
 
 /// Supported lyrics providers ordered by default preference.
 #[repr(u8)]
@@ -44,6 +44,10 @@ pub enum LyricsProvider {
     Genius = 15,
     /// `Qobuzify` (`api.qobuzify.app` syllable-timed JSON).
     Qobuzify = 16,
+    /// `NetEase` (`music.163.com` YRC/LRC with translation and romanization).
+    NetEase = 17,
+    /// `QQ Music` (`c.y.qq.com` LRC with translation).
+    QqMusic = 18,
 }
 
 impl LyricsProvider {
@@ -66,9 +70,11 @@ impl LyricsProvider {
         "Musixmatch",
         "Genius",
         "Qobuzify",
+        "NetEase",
+        "QQ Music",
     ];
 
-    /// Converts a raw provider index (`0..17`) into [`LyricsProvider`].
+    /// Converts a raw provider index (`0..19`) into [`LyricsProvider`].
     #[must_use]
     pub const fn from_index(idx: u8) -> Option<Self> {
         match idx {
@@ -89,6 +95,8 @@ impl LyricsProvider {
             14 => Some(Self::Musixmatch),
             15 => Some(Self::Genius),
             16 => Some(Self::Qobuzify),
+            17 => Some(Self::NetEase),
+            18 => Some(Self::QqMusic),
             _ => None,
         }
     }
@@ -114,6 +122,7 @@ impl LyricsProvider {
                 | Self::SimpMusic
                 | Self::Unison
                 | Self::KuGou
+                | Self::NetEase
                 | Self::Musixmatch
                 | Self::Qobuzify
         )
@@ -436,13 +445,13 @@ const LEGACY_ORDER_3: &str = "AMLL TTML DB,NetEase,Kugou,QQ Music,LRCLIB,lrc mux
 fn default_provider_indices() -> Vec<u8> {
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "LYRICS_PROVIDER_COUNT is 17"
+        reason = "LYRICS_PROVIDER_COUNT is 19"
     )]
     let count = LYRICS_PROVIDER_COUNT as u8;
     (0..count).collect()
 }
 
-/// Parses a comma-separated lyrics provider preference string into 17 deduplicated provider indices (`0..17`).
+/// Parses a comma-separated lyrics provider preference string into 19 deduplicated provider indices (`0..19`).
 #[must_use]
 pub fn parse_provider_order(raw: Option<&str>) -> Vec<u8> {
     let Some(input) = raw else {
@@ -482,7 +491,7 @@ fn match_provider_token(token: &str) -> Option<u8> {
 fn append_missing_providers(seen_mask: u32, order: &mut Vec<u8>) {
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "LYRICS_PROVIDER_COUNT is 17"
+        reason = "LYRICS_PROVIDER_COUNT is 19"
     )]
     let count = LYRICS_PROVIDER_COUNT as u8;
     for idx in 0..count {
@@ -584,7 +593,7 @@ mod tests {
 
     #[test]
     fn provider_order_handles_null_legacy_and_custom() {
-        let def: Vec<u8> = (0..17).collect();
+        let def: Vec<u8> = (0..19).collect();
         assert_eq!(parse_provider_order(None), def);
         assert_eq!(parse_provider_order(Some(LEGACY_ORDER_1)), def);
         assert_eq!(parse_provider_order(Some(LEGACY_ORDER_2)), def);
@@ -594,8 +603,10 @@ mod tests {
         assert_eq!(norm[1], "LRCLIB");
         assert_eq!(norm[2], "KuGou");
         assert_eq!(norm[3], "BiniLyrics");
-        assert_eq!(norm.len(), 17);
-        assert_eq!(norm.last(), Some(&"Qobuzify"));
+        assert_eq!(norm.len(), 19);
+        assert_eq!(norm[17], "NetEase");
+        assert_eq!(norm[18], "QQ Music");
+        assert_eq!(norm.last(), Some(&"QQ Music"));
     }
 
     #[test]
@@ -605,11 +616,13 @@ mod tests {
             LyricsProvider::from_index(16),
             Some(LyricsProvider::Qobuzify)
         );
-        assert_eq!(LyricsProvider::from_index(17), None);
+        assert_eq!(LyricsProvider::from_index(17), Some(LyricsProvider::NetEase));
+        assert_eq!(LyricsProvider::from_index(18), Some(LyricsProvider::QqMusic));
+        assert_eq!(LyricsProvider::from_index(19), None);
         assert!(LyricsProvider::Qobuzify.is_word_capable());
         let normalized = normalize_provider_order(Some("Qobuzify,LRCLIB,Qobuzify"));
         assert_eq!(&normalized[..3], &["Qobuzify", "LRCLIB", "BiniLyrics"]);
-        assert_eq!(normalized.len(), 17);
+        assert_eq!(normalized.len(), 19);
         let old_order = LyricsProvider::NAMES[..16].join(",");
         assert_eq!(
             normalize_provider_order(Some(&old_order)),
@@ -633,7 +646,7 @@ mod tests {
 
     #[test]
     fn race_arbiter_prefers_word_over_higher_ranked_line_and_breaks_ties_by_rank() {
-        let order: Vec<u8> = (0..17).collect();
+        let order: Vec<u8> = (0..19).collect();
         let mut arb = LyricsRaceArbiter::new(&order);
         assert!(arb.record_outcome(13, Some((LyricsSyncTier::Line, "lrclib-line"))));
         assert!(!arb.can_finalize_now(false));

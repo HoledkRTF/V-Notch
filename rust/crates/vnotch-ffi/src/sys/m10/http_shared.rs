@@ -87,6 +87,8 @@ pub enum MediaEvent {
         playback_position_sec: f64,
         /// Studio reference YouTube Music video ID chosen for matching.
         studio_video_id: String,
+        /// Duration of the matched studio reference audio, in seconds (`0.0` when unknown).
+        reference_duration_secs: f64,
         /// Milliseconds between FFI request entry and first captured PCM callback.
         capture_delay_ms: u64,
         /// Milliseconds between FFI request entry and first non-silent PCM sample (`0` if never audible).

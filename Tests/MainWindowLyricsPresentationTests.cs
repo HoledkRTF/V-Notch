@@ -42,6 +42,44 @@ public sealed class MainWindowLyricsPresentationTests
         });
 
     [Fact]
+    public void LyricsDurationPrefersCurrentTrackMetadataOverPreviousTrackProgressFrame()
+    {
+        var info = new MediaInfo { Duration = TimeSpan.FromSeconds(192) };
+        Assert.Equal(192, MainWindow.ResolveLyricsDurationSeconds(info));
+
+        // Without current metadata the fetch must wait for the real length. A
+        // progress frame can only hold the previous track's length.
+        var noMetadata = new MediaInfo { Duration = TimeSpan.Zero };
+        Assert.Equal(0, MainWindow.ResolveLyricsDurationSeconds(noMetadata));
+    }
+
+    [Fact]
+    public void StalePreviousTrackDurationWaitsForFreshTimeline()
+    {
+        // Drag Path right after No Pole ended: old length 188 s at the old end.
+        Assert.True(MainWindow.IsDurationAwaitingFreshTimeline(
+            TimeSpan.FromSeconds(188), TimeSpan.FromSeconds(188), TimeSpan.FromSeconds(187.66)));
+        // Old snapshot length while the new video timeline already shows.
+        Assert.True(MainWindow.IsDurationAwaitingFreshTimeline(
+            TimeSpan.FromSeconds(188), TimeSpan.FromSeconds(265.28), TimeSpan.FromSeconds(3)));
+        Assert.False(MainWindow.IsDurationAwaitingFreshTimeline(
+            TimeSpan.FromSeconds(265.28), TimeSpan.FromSeconds(265.28), TimeSpan.FromSeconds(3)));
+        Assert.False(MainWindow.IsDurationAwaitingFreshTimeline(
+            TimeSpan.FromSeconds(188), TimeSpan.Zero, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void AudioAlignmentSkipsOnlyNearTheTrackEnd()
+    {
+        Assert.True(MainWindow.IsNearTrackEndForAudioAlign(187.66, 188));
+        // Resume past 110 s on a 265 s video is allowed now.
+        Assert.False(MainWindow.IsNearTrackEndForAudioAlign(120, 265));
+        Assert.False(MainWindow.IsNearTrackEndForAudioAlign(240, 265));
+        Assert.True(MainWindow.IsNearTrackEndForAudioAlign(245, 265));
+        Assert.False(MainWindow.IsNearTrackEndForAudioAlign(50, 0));
+    }
+
+    [Fact]
     public void LyricsUseThePlaybackClockWhenMetadataIsStaleOrStillSaysPlaying() => SharedStaTestRunner.Run(() =>
     {
         using var fixture = CreateFixture();
@@ -510,8 +548,8 @@ public sealed class MainWindowLyricsPresentationTests
         Invoke(window, "SetCompactLyricLine", "This is the current lyric line");
         Assert.True(Field<bool>(window, "_hasCompactLyricLine"));
         Assert.False(Field<bool>(window, "_fullscreenShrinkApplied"));
-        Assert.Equal(380, shellState.CollapsedWidth);
-        Assert.Equal(34, shellState.CollapsedHeight);
+        Assert.Equal(440, shellState.CollapsedWidth);
+        Assert.Equal(44, shellState.CollapsedHeight);
         Assert.Equal(settings.CornerRadius, shellState.CornerRadiusCollapsed);
         Assert.Equal(Visibility.Visible, window.MusicCompactContent.Visibility);
         Assert.Equal("This is the current lyric line", window.CompactLyricText.Text);
@@ -522,6 +560,35 @@ public sealed class MainWindowLyricsPresentationTests
         Assert.Equal(110, shellState.CollapsedWidth);
         Assert.Equal(12, shellState.CollapsedHeight);
         Assert.Equal(Visibility.Collapsed, window.MusicCompactContent.Visibility);
+    });
+
+    [Fact]
+    public void FullscreenCompactLyricPillStaysClickThrough() => SharedStaTestRunner.Run(() =>
+    {
+        using var fixture = CreateFixture();
+        var window = fixture.Window;
+        var settings = Field<NotchSettings>(window, "_settings");
+        settings.ShrinkOnFullscreen = true;
+        var fullscreen = Field<VNotch.Controllers.FullscreenAutoHideController>(window, "_fullscreenController");
+        var fullscreenFlag = typeof(VNotch.Controllers.FullscreenAutoHideController)
+            .GetField("_isFullscreenAppActive", Private)!;
+        fullscreenFlag.SetValue(fullscreen, true);
+        var overlay = Field<VNotch.Controllers.OverlayWindowController>(window, "_overlayWindow");
+        Set(window, "_currentMediaInfo", new MediaInfo { IsPlaying = true, IsAnyMediaPlaying = true, CurrentTrack = "Song", CurrentArtist = "Artist" });
+        Set(window, "_isMusicCompactMode", true);
+        Set(window, "_hasCompactLyricLine", false);
+
+        Invoke(window, "ApplyFullscreenPresentation");
+        Assert.True(overlay.IsClickThrough);
+
+        Invoke(window, "SetCompactLyricLine", "This is the current lyric line");
+        Assert.True(Field<bool>(window, "_hasCompactLyricLine"));
+        Assert.False(Field<bool>(window, "_fullscreenShrinkApplied"));
+        Assert.True(overlay.IsClickThrough);
+
+        fullscreenFlag.SetValue(fullscreen, false);
+        Invoke(window, "ApplyFullscreenPresentation");
+        Assert.False(overlay.IsClickThrough);
     });
 
     [Fact]

@@ -139,6 +139,7 @@ public partial class SettingsWindow
         _editSession.Dispose();
         _perfPresetSession.Dispose();
         StopAndDisposeTagTimer(ClearLogButton);
+        StopAndDisposeTagTimer(CopyDiagnosticsButton);
         StopAndDisposeTagTimer(ClearSpotlightHistoryButton);
         StopAndDisposeTagTimer(BackupStatusText);
         StopAndDisposeTagTimer(ExportSettingsButton);

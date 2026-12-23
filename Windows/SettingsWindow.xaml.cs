@@ -125,10 +125,12 @@ public partial class SettingsWindow : Window
         IUpdateService? updateService = null,
         bool prepareForFirstShow = false,
         Func<string?>? clipboardHotkeyError = null,
-        Func<bool>? invisibleHotkeyRegistered = null)
+        Func<bool>? invisibleHotkeyRegistered = null,
+        Func<string, string?>? shortcutError = null)
     {
         _clipboardHotkeyError = clipboardHotkeyError;
         _invisibleHotkeyRegistered = invisibleHotkeyRegistered;
+        _shortcutError = shortcutError;
         _firstShowState = prepareForFirstShow ? FirstShowState.StandbyPrewarm : FirstShowState.ReadyForRealShow;
         IsVisibleChanged += OnFirstShowVisibilityChanged;
         AccentTheme.Apply(settings.AccentColor);
@@ -170,9 +172,10 @@ public partial class SettingsWindow : Window
         IUpdateService? updateService = null,
         bool prepareForFirstShow = false,
         Func<string?>? clipboardHotkeyError = null,
-        Func<bool>? invisibleHotkeyRegistered = null)
+        Func<bool>? invisibleHotkeyRegistered = null,
+        Func<string, string?>? shortcutError = null)
         : this(settings, new SettingsApplicationService(settingsService), isSpotlightHotkeyRegistered, updateService,
-            prepareForFirstShow, clipboardHotkeyError, invisibleHotkeyRegistered)
+            prepareForFirstShow, clipboardHotkeyError, invisibleHotkeyRegistered, shortcutError)
     {
     }
 
@@ -317,6 +320,7 @@ public partial class SettingsWindow : Window
         HideOnExclusiveFullscreenCheck.IsChecked = _settings.HideOnExclusiveFullscreen;
         HideOnWindowedFullscreenCheck.IsChecked = _settings.HideOnWindowedFullscreen;
         IdleAutoHideCheck.IsChecked = _settings.EnableIdleAutoHide;
+        ShowPixelPetCheck.IsChecked = _settings.ShowPixelPet;
         IdleAutoHideDelaySlider.Value = Math.Max(IdleAutoHideDelaySlider.Minimum, _settings.IdleAutoHideDelay / 1000.0);
         IdleAutoHideDelaySlider.IsEnabled = _settings.EnableIdleAutoHide;
         IdleAutoHideDelaySlider.Opacity = _settings.EnableIdleAutoHide ? 1.0 : 0.4;
@@ -349,6 +353,7 @@ public partial class SettingsWindow : Window
         ClipboardHotkeyHint.Text = _clipboardHotkeyError?.Invoke() ?? Loc.Get("settings.clipboardHotkey.hint");
         HideCameraCheck.IsChecked = _settings.HideCamera;
         ClipboardHotkeyBox.Text = _settings.ClipboardHotkey;
+        LoadShortcuts(_settings);
         LoadTrayAdvanced(_settings);
 
         LanguageCombo.Items.Clear();
@@ -391,6 +396,7 @@ public partial class SettingsWindow : Window
         EnablePrivacyIndicatorsCheck.IsChecked = _settings.EnablePrivacyIndicators;
         EnableBrowserUrlInspectionCheck.IsChecked = _settings.EnableBrowserUrlInspection;
         EnableDiagnosticLoggingCheck.IsChecked = _settings.EnableDiagnosticLogging;
+        ScrubDiagnosticLogsCheck.IsChecked = _settings.ScrubDiagnosticLogs;
         EnableSpotlightHistoryCheck.IsChecked = _settings.EnableSpotlightHistory;
         LoadAdditionalPrivacy(_settings);
         UpdateLocalOnlyDependentControls(_settings.EnableLocalOnlyMode);
@@ -410,6 +416,7 @@ public partial class SettingsWindow : Window
         if (!fromLoad) PopulateBatterySources();
         LocalizeAccentColor();
         LocalizeTrayAdvanced();
+        LocalizeShortcuts();
         LocalizedPresentation.Apply(this);
 
         ApplyLocalizationHeadersAndNav(fromLoad);
@@ -493,6 +500,9 @@ public partial class SettingsWindow : Window
         PrivacyStorageHeader.Text = Loc.Get("settings.privacy.section.storage");
         EnableDiagnosticLoggingCheck.Content = Loc.Get("settings.privacy.logging");
         EnableDiagnosticLoggingHint.Text = Loc.Get("settings.privacy.logging.hint");
+        ScrubDiagnosticLogsCheck.Content = Loc.Get("settings.privacy.scrubLogs");
+        ScrubDiagnosticLogsHint.Text = Loc.Get("settings.privacy.scrubLogs.hint");
+        CopyDiagnosticsButton.Content = Loc.Get("settings.privacy.copyDiagnostics");
         EnableSpotlightHistoryCheck.Content = Loc.Get("settings.privacy.spotlightHistory");
         EnableSpotlightHistoryHint.Text = Loc.Get("settings.privacy.spotlightHistory.hint");
         ClearSpotlightHistoryButton.Content = Loc.Get("settings.privacy.clearSpotlight");
@@ -593,6 +603,9 @@ public partial class SettingsWindow : Window
         IdleAutoHideCheck.Content = Loc.Get("settings.idleAutoHide");
         IdleAutoHideHint.Text = Loc.Get("settings.idleAutoHide.hint");
         IdleAutoHideKeywords.Text = Loc.Get("settings.idleAutoHide.keywords");
+        ShowPixelPetCheck.Content = Loc.Get("settings.showPixelPet");
+        ShowPixelPetHint.Text = Loc.Get("settings.showPixelPet.hint");
+        ShowPixelPetKeywords.Text = Loc.Get("settings.showPixelPet.keywords");
         IdleAutoHideDelaySlider.Label = Loc.Get("settings.idleAutoHideDelay");
         IdleAutoHideDelaySlider.Description = Loc.Get("settings.idleAutoHideDelay.hint");
         IdleAutoHideDelayKeywords.Text = Loc.Get("settings.idleAutoHideDelay.keywords");
@@ -1028,6 +1041,29 @@ public partial class SettingsWindow : Window
         _settings.EnableDiagnosticLogging = enabled;
         RuntimeLog.MinimumLevel = enabled ? LogLevel.Debug : LogLevel.None;
         PushLivePreview();
+    }
+
+    private void ScrubDiagnosticLogsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings) return;
+        _settings.ScrubDiagnosticLogs = ScrubDiagnosticLogsCheck.IsChecked ?? true;
+        PushLivePreview();
+    }
+
+    private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            NotchSettings snapshot = _settings.Clone();
+            snapshot.ScrubDiagnosticLogs = ScrubDiagnosticLogsCheck.IsChecked ?? true;
+            Clipboard.SetText(DiagnosticExportService.BuildReport(snapshot, snapshot.ScrubDiagnosticLogs));
+            AnimateButtonSuccessFeedback(CopyDiagnosticsButton, Loc.Get("debug.copied"), "settings.privacy.copyDiagnostics");
+        }
+        catch (Exception ex)
+        {
+            RuntimeLog.Error("DIAGNOSTICS-COPY", ex.Message);
+            MessageBox.Show(this, Loc.Get("error.unexpected", ex.Message), Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void EnableSpotlightHistoryCheck_Changed(object sender, RoutedEventArgs e)

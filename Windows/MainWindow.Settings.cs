@@ -90,6 +90,7 @@ public partial class MainWindow
 
         _settings = newSettings.Clone();
         _clipboardHotkey?.Apply(_settings.ClipboardHotkey);
+        _globalShortcuts?.Apply(_settings);
         var runtimeChanges = SettingsApplicationService.ApplyRuntimeSettings(oldSettings, _settings,
             new SettingsApplicationService.RuntimeTargets(
                 settings => _clipboardHistory?.ApplySettings(settings),
@@ -294,11 +295,15 @@ public partial class MainWindow
                 _hoverCollapseTimer.Stop();
         }
 
-        if (oldSettings == null
-            || oldSettings.EnableIdleAutoHide != _settings.EnableIdleAutoHide
+                if (oldSettings == null || oldSettings.EnableIdleAutoHide != _settings.EnableIdleAutoHide
             || oldSettings.IdleAutoHideDelay != _settings.IdleAutoHideDelay)
         {
             ApplyIdleAutoHideSettings();
+        }
+
+        if (oldSettings == null || oldSettings.ShowPixelPet != _settings.ShowPixelPet)
+        {
+            ApplyPixelPetSettings();
         }
 
         if (oldSettings == null || oldSettings.EnableDebugMode != _settings.EnableDebugMode)

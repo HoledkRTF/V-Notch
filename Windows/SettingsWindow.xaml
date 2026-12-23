@@ -2243,6 +2243,17 @@
                                             </StackPanel>
                                         </Border>
 
+                                        <Border Style="{StaticResource SettingRowBorder}">
+                                            <StackPanel>
+                                                <CheckBox x:Name="ShowPixelPetCheck" x:Uid="showPixelPet" Content="Show pixel pet in the idle pill"
+                                                         Checked="ShowPixelPetCheck_Changed" Unchecked="ShowPixelPetCheck_Changed"/>
+                                                <TextBlock x:Name="ShowPixelPetHint" Text="Show a tiny local pixel pet in the idle pill. It reacts to music, battery and the timer."
+                                                           Style="{StaticResource SettingHintText}"
+                                                           Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="ShowPixelPetKeywords" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </Border>
+
                                         <controls:SettingsTreePanel>
                                             <Border Style="{StaticResource SettingRowBorder}" Margin="0,0,0,4">
                                                 <StackPanel>
@@ -2674,6 +2685,33 @@
                                     </StackPanel>
                                 </Border>
 
+                                <Border x:Name="ShortcutsCard" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock x:Name="ShortcutsHeader" Text="SHORTCUTS" Style="{StaticResource SectionHeader}" Visibility="Collapsed"/>
+                                        <Border Style="{StaticResource SettingRowBorder}" Margin="0,0,0,4"><StackPanel>
+                                            <TextBlock x:Name="ShortcutToggleNotchLabel" Text="Show or hide the notch" Style="{StaticResource SettingTitleText}"/>
+                                            <TextBox x:Name="ShortcutToggleNotchBox" Style="{StaticResource SettingsTextInput}" Text="" LostFocus="ShortcutBox_LostFocus" Margin="0,10,0,0"/>
+                                        </StackPanel></Border>
+                                        <Border Style="{StaticResource SettingRowBorder}" Margin="0,0,0,4"><StackPanel>
+                                            <TextBlock x:Name="ShortcutKeepAwakeLabel" Text="Keep screen awake" Style="{StaticResource SettingTitleText}"/>
+                                            <TextBox x:Name="ShortcutKeepAwakeBox" Style="{StaticResource SettingsTextInput}" Text="" LostFocus="ShortcutBox_LostFocus" Margin="0,10,0,0"/>
+                                        </StackPanel></Border>
+                                        <Border Style="{StaticResource SettingRowBorder}" Margin="0,0,0,4"><StackPanel>
+                                            <TextBlock x:Name="ShortcutMuteMicLabel" Text="Mute microphone" Style="{StaticResource SettingTitleText}"/>
+                                            <TextBox x:Name="ShortcutMuteMicBox" Style="{StaticResource SettingsTextInput}" Text="" LostFocus="ShortcutBox_LostFocus" Margin="0,10,0,0"/>
+                                        </StackPanel></Border>
+                                        <Border Style="{StaticResource SettingRowBorder}" Margin="0,0,0,4"><StackPanel>
+                                            <TextBlock x:Name="ShortcutTimerLabel" Text="Start or pause timer" Style="{StaticResource SettingTitleText}"/>
+                                            <TextBox x:Name="ShortcutTimerBox" Style="{StaticResource SettingsTextInput}" Text="" LostFocus="ShortcutBox_LostFocus" Margin="0,10,0,0"/>
+                                        </StackPanel></Border>
+                                        <Border Style="{StaticResource SettingRowBorder}" Margin="0,0,0,4"><StackPanel>
+                                            <TextBlock x:Name="KeepAwakeDurationLabel" Text="Keep awake timer" Style="{StaticResource SettingTitleText}"/>
+                                            <ComboBox x:Name="KeepAwakeDurationCombo" SelectionChanged="ShortcutSetting_Changed" Margin="0,10,0,0"/>
+                                            <TextBlock x:Name="ShortcutHint" Text="Optional. For example: Ctrl+Alt+Shift+N. Alt+Space stays for Spotlight." Style="{StaticResource SettingHintText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel></Border>
+                                    </StackPanel>
+                                </Border>
+
                                 <Border x:Name="BackupCard" Style="{StaticResource CardBorderStyle}">
                                     <Border.RenderTransform>
                                         <TranslateTransform x:Name="BackupCardTranslate"/>
@@ -2865,6 +2903,20 @@
 
                                         <Border Style="{StaticResource SettingRowBorder}">
                                             <StackPanel>
+                                                <CheckBox x:Name="ScrubDiagnosticLogsCheck"
+                                                          Content="Hide private text in copied diagnostics"
+                                                          Checked="ScrubDiagnosticLogsCheck_Changed"
+                                                          Unchecked="ScrubDiagnosticLogsCheck_Changed"/>
+                                                <TextBlock x:Name="ScrubDiagnosticLogsHint"
+                                                           Text="Remove track names and lyric lines from copied logs. Timing, provider, sync, and reject reasons stay."
+                                                           Style="{StaticResource SettingHintText}"
+                                                           Margin="0,4,0,0"
+                                                           TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource SettingRowBorder}">
+                                            <StackPanel>
                                                 <CheckBox x:Name="EnableSpotlightHistoryCheck"
                                                           Content="Spotlight search launch history"
                                                           Checked="EnableSpotlightHistoryCheck_Changed"
@@ -2875,6 +2927,13 @@
                                                            Margin="0,4,0,0"
                                                            TextWrapping="Wrap"/>
                                             </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource SettingRowBorder}">
+                                            <Button Style="{StaticResource SubtleActionButton}" x:Name="CopyDiagnosticsButton"
+                                                    Content="Copy Diagnostics"
+                                                    Height="38"
+                                                    Click="CopyDiagnostics_Click"/>
                                         </Border>
 
                                         <Border Style="{StaticResource SettingRowBorder}" Margin="0,6,0,4">

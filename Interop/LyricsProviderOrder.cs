@@ -24,8 +24,10 @@ internal static class LyricsProviderOrder
     internal const string Musixmatch = "Musixmatch";
     internal const string Genius = "Genius";
     internal const string Qobuzify = "Qobuzify";
+    internal const string NetEase = "NetEase";
+    internal const string QqMusic = "QQ Music";
     internal const string Default =
-        "BiniLyrics,BetterLyrics,BetterLyrics Portato,PaxSenix,PaxSenix: Spotify,PaxSenix: Musixmatch,LyricsPlus,SimpMusic,Unison,YouTube captions,YouTube Music,Megalobiz,KuGou,LRCLIB,Musixmatch,Genius,Qobuzify";
+        "BiniLyrics,BetterLyrics,BetterLyrics Portato,PaxSenix,PaxSenix: Spotify,PaxSenix: Musixmatch,LyricsPlus,SimpMusic,Unison,YouTube captions,YouTube Music,Megalobiz,KuGou,LRCLIB,Musixmatch,Genius,Qobuzify,NetEase,QQ Music";
 
     internal static string[] Normalize(string? order) =>
         M10Native.NormalizeLyricsProviderOrder(order);

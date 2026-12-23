@@ -554,6 +554,7 @@ public partial class SettingsWindow
         snapshot.HideOnExclusiveFullscreen = HideOnExclusiveFullscreenCheck.IsChecked ?? true;
         snapshot.HideOnWindowedFullscreen = HideOnWindowedFullscreenCheck.IsChecked ?? true;
         snapshot.EnableIdleAutoHide = IdleAutoHideCheck.IsChecked ?? false;
+        snapshot.ShowPixelPet = ShowPixelPetCheck.IsChecked ?? true;
         snapshot.IdleAutoHideDelay = Math.Max(100, (int)Math.Round(IdleAutoHideDelaySlider.Value * 1000));
         snapshot.ShowMusicNotifications = MusicNotifyCheck.IsChecked ?? true;
         snapshot.ShowSystemNotifications = SystemNotifyCheck.IsChecked ?? true;
@@ -568,6 +569,7 @@ public partial class SettingsWindow
         snapshot.BatteryDeviceId = BatteryDeviceCombo.SelectedValue as string ?? _settings.BatteryDeviceId;
         snapshot.HideCamera = HideCameraCheck.IsChecked ?? false;
         snapshot.ClipboardHotkey = ClipboardHotkeyBox.Text.Trim();
+        ReadShortcuts(snapshot);
         snapshot.ClipboardAutoDeleteSensitive = TraySensitiveCheck.IsChecked == true;
         snapshot.ClipboardCaptureText = TrayTextCheck.IsChecked == true;
         snapshot.ClipboardCaptureImages = TrayImagesCheck.IsChecked == true;
@@ -585,6 +587,7 @@ public partial class SettingsWindow
         snapshot.EnablePrivacyIndicators = EnablePrivacyIndicatorsCheck.IsChecked ?? true;
         snapshot.EnableBrowserUrlInspection = EnableBrowserUrlInspectionCheck.IsChecked ?? true;
         snapshot.EnableDiagnosticLogging = EnableDiagnosticLoggingCheck.IsChecked ?? true;
+        snapshot.ScrubDiagnosticLogs = ScrubDiagnosticLogsCheck.IsChecked ?? true;
         snapshot.EnableSpotlightHistory = EnableSpotlightHistoryCheck.IsChecked ?? true;
         ReadAdditionalPrivacy(snapshot);
 

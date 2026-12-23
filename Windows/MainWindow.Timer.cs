@@ -1238,6 +1238,7 @@ public partial class MainWindow
         void CompleteDismiss()
         {
             if (transitionId != _transitionCoordinator.ActiveTransitionId) return;
+            NotifyPixelPetTimerEnded();
             _transitionCoordinator.CompleteTransition(transitionId);
             _transitionCoordinator.ForceState(VNotch.Models.NotchView.Compact, VNotch.Models.NotchShapeState.Collapsed, "CountdownDismissCompleted");
             _isAnimating = false;

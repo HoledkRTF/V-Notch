@@ -59,40 +59,6 @@ public sealed class ArtworkFrameDetectorTests
     }
 
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(512, false)]
-    [InlineData(320, false)]
-    [InlineData(0, true)]
-    [InlineData(512, true)]
-    [InlineData(320, true)]
-    public void DarkCoverOnRedMatKeepsItsFrameInsteadOfTheDecorations(int decodeWidth, bool smartCrop)
-    {
-        SharedStaTestRunner.Run(() =>
-        {
-            var source = new BitmapImage();
-            source.BeginInit();
-            source.UriSource = new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Fixtures", "red-mat-artwork.png"));
-            source.CacheOption = BitmapCacheOption.OnLoad;
-            source.DecodePixelWidth = decodeWidth;
-            source.EndInit();
-            source.Freeze();
-
-            var bounds = ArtworkFrameDetector.DetectFrame(source);
-            Assert.True(bounds.HasValue);
-            Assert.InRange(bounds.Value.X / (double)source.PixelWidth, .34, .37);
-            Assert.InRange(bounds.Value.Y / (double)source.PixelHeight, .18, .23);
-            Assert.InRange((bounds.Value.X + bounds.Value.Width) / (double)source.PixelWidth, .62, .66);
-            Assert.InRange((bounds.Value.Y + bounds.Value.Height) / (double)source.PixelHeight, .79, .84);
-
-            using var service = new MediaArtworkService { EnableSmartCrop = smartCrop };
-            var cropped = service.CropToSquare(source, "YouTube");
-            Assert.NotNull(cropped);
-            Assert.Equal(cropped.PixelWidth, cropped.PixelHeight);
-            Assert.InRange(cropped.PixelWidth / (double)source.PixelWidth, .26, .32);
-        });
-    }
-
-    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

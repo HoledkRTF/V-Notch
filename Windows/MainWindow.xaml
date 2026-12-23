@@ -1296,6 +1296,7 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
                             <StackPanel x:Name="WirelessBatteryStrip" Grid.Column="0" Margin="2,0" Orientation="Horizontal"
@@ -1533,6 +1534,33 @@
                                 </Viewbox>
                             </ctrl:ActionBorder>
 
+                            <ctrl:ActionBorder x:Name="KeepAwakeButton" Grid.Column="6" AutomationProperties.Name="Keep screen awake"
+                                    Width="26" Height="26" HitTestPadding="4"
+                                    CornerRadius="12" Background="Transparent" Cursor="Hand"
+                                    Margin="2,0,2,0"
+                                    Click="KeepAwake_Click"
+                                    RenderTransformOrigin="0.5,0.5" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="KeepAwakeTranslate" Y="-4"/>
+                                </Border.RenderTransform>
+                                <Border.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem x:Name="KeepAwakeMenu30" Header="30 minutes" Click="KeepAwake30_Click"/>
+                                        <MenuItem x:Name="KeepAwakeMenu60" Header="1 hour" Click="KeepAwake60_Click"/>
+                                        <MenuItem x:Name="KeepAwakeMenuOff" Header="Turn off keep awake" Click="KeepAwakeOff_Click"/>
+                                    </ContextMenu>
+                                </Border.ContextMenu>
+                                <Viewbox Width="17" Height="17" Stretch="Uniform" IsHitTestVisible="False">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="KeepAwakeIconPath"
+                                              Data="M12,3.5 V11.5 M7.7,6.2 A7,7 0 1 0 16.3,6.2"
+                                              Stroke="{x:Static svc:UiPalette.PrimaryBrush}" StrokeThickness="2.1"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </ctrl:ActionBorder>
+
                             <!-- Reserve the shared Settings action with balanced optical spacing. -->
                             <ContentControl x:Name="SharedSettingsHost" Margin="2,0" Grid.Column="4"
                                             HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -1574,6 +1602,13 @@
                             </ContentControl>
                         </Grid>
                     </ContentControl>
+
+                    <ctrl:PixelPet x:Name="ExpandedPixelPet"
+                                   HorizontalAlignment="Center" VerticalAlignment="Top"
+                                   Width="20" Height="20"
+                                   Margin="0,5,0,0"
+                                   Panel.ZIndex="199"
+                                   Visibility="Collapsed"/>
 
                     <Border x:Name="NavIconsBackground"
                             HorizontalAlignment="Left" VerticalAlignment="Top"
@@ -1768,6 +1803,10 @@
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
+                        <ctrl:PixelPet x:Name="PixelPet"
+                                       Width="20" Height="20"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
                     </StackPanel>
 
                     <StackPanel x:Name="PrivacyIndicatorPanel"
@@ -2207,8 +2246,8 @@
                         <Border x:Name="CompactThumbnailBorder" UseLayoutRounding="False" SnapsToDevicePixels="False"
                                 Grid.Row="0"
                                 Grid.Column="0"
-                                Width="22" Height="22"
-                                CornerRadius="6"
+                                Width="24" Height="24"
+                                CornerRadius="7"
                                 Background="Transparent"
                                 BorderBrush="Transparent"
                                 BorderThickness="0"
@@ -2228,14 +2267,14 @@
                             </Border.RenderTransform>
 
                             <Grid ClipToBounds="False">
-                                <Grid Width="22" Height="22" ClipToBounds="True">
+                                <Grid Width="24" Height="24" ClipToBounds="True">
                                     <Grid.Clip>
-                                        <RectangleGeometry x:Name="CompactThumbnailClip" RadiusX="6" RadiusY="6" Rect="0,0,22,22"/>
+                                        <RectangleGeometry x:Name="CompactThumbnailClip" RadiusX="7" RadiusY="7" Rect="0,0,24,24"/>
                                     </Grid.Clip>
                                     <Image x:Name="CompactThumbnail"
                                            FlowDirection="LeftToRight"
-                                           Width="22"
-                                           Height="22"
+                                           Width="24"
+                                           Height="24"
                                            Stretch="Uniform"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
@@ -2249,8 +2288,8 @@
                                     </Image>
                                     <Image x:Name="CompactThumbnailNext"
                                            FlowDirection="LeftToRight"
-                                           Width="22"
-                                           Height="22"
+                                           Width="24"
+                                           Height="24"
                                            Stretch="Uniform"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
@@ -2268,7 +2307,7 @@
                                     <Border x:Name="CompactThumbnailRim"
                                             BorderThickness="0"
                                             BorderBrush="Transparent"
-                                            CornerRadius="6"
+                                            CornerRadius="7"
                                             IsHitTestVisible="False"/>
                                     <ctrl:SessionUnlockFeedback x:Name="CompactUnlockFeedback"/>
 
@@ -2310,7 +2349,7 @@
                                    Grid.Column="1"
                                    Text=""
                                    FontFamily="{StaticResource MainSystemFont}"
-                                   FontSize="11.5"
+                                   FontSize="13"
                                    FontWeight="SemiBold"
                                    Foreground="#F2FFFFFF"
                                    VerticalAlignment="Center"
@@ -2319,12 +2358,24 @@
                                    TextTrimming="CharacterEllipsis"
                                    Visibility="Collapsed"/>
 
-                        <ctrl:MusicVisualizer x:Name="MusicViz"
-                                              Grid.Row="0" Grid.Column="2"
-                                              Width="20" Height="17"
-                                              Margin="0,2.5,-4,0"
-                                              VerticalAlignment="Top"
-                                              ActiveBrush="{StaticResource MusicVisualizerBrush}"/>
+                        <StackPanel Grid.Row="0" Grid.Column="2"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Right">
+                            <ctrl:MusicVisualizer x:Name="MusicViz"
+                                                  Width="22" Height="18"
+                                                  Margin="0,0,2,2"
+                                                  VerticalAlignment="Center"
+                                                  ActiveBrush="{StaticResource MusicVisualizerBrush}"/>
+
+                            <ctrl:PixelPet x:Name="CompactPixelPet"
+                                           Width="22" Height="22"
+                                           Margin="0,0,-2,0"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Panel.ZIndex="2"
+                                           Visibility="Collapsed"/>
+                        </StackPanel>
 
                         <Canvas x:Name="ClipboardCheckIcon"
                                 Grid.Row="0" Grid.Column="2"
