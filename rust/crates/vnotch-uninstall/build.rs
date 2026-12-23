@@ -81,7 +81,17 @@ fn main() {
     let res_path = out_dir.join("vnotch_uninstall_manifest.res");
     let res_bytes = build_manifest_res(UNINSTALL_MANIFEST_XML.as_bytes());
     if fs::write(&res_path, res_bytes).is_ok() {
-        println!("cargo:rustc-link-arg-bins={}", res_path.display());
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+            let obj_path = out_dir.join("vnotch_uninstall_manifest.o");
+            let status = std::process::Command::new("windres")
+                .args(["-i", &res_path.to_string_lossy(), "-o", &obj_path.to_string_lossy()])
+                .status();
+            if status.is_ok_and(|s| s.success()) {
+                println!("cargo:rustc-link-arg-bins={}", obj_path.display());
+            }
+        } else {
+            println!("cargo:rustc-link-arg-bins={}", res_path.display());
+        }
     }
 }
 
