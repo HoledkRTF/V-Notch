@@ -654,6 +654,18 @@ function Write-UpdateLines($Lines) {
     }
 }
 
+function Invoke-Native([scriptblock]$Command) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & $Command 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    return @{ Output = $output; ExitCode = $code }
+}
+
 function Resolve-Tool([string]$Name, [string]$Configured) {
     if ($Configured -and (Test-Path -LiteralPath $Configured)) { return $Configured }
     $command = Get-Command $Name -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -681,34 +693,37 @@ try {
     $git = Resolve-Tool "git" $Git
     if (-not $git) { throw "git was not found." }
 
-    $status = & $git status --porcelain --untracked-files=no 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "git status failed ($LASTEXITCODE)." }
+    $statusResult = Invoke-Native { & $git status --porcelain --untracked-files=no }
+    $status = $statusResult.Output
+    if ($statusResult.ExitCode -ne 0) { throw "git status failed ($($statusResult.ExitCode))." }
     if (((@($status) | Out-String).Trim()).Length -gt 0) {
         Write-UpdateLog "Local repository has uncommitted changes. Update skipped."
         exit 2
     }
 
-    $fetchOut = & $git -c credential.interactive=never fetch --quiet --no-tags $GitUrl $Branch 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-UpdateLines $fetchOut
-        throw "git fetch failed ($LASTEXITCODE)."
+    $fetchResult = Invoke-Native { & $git -c credential.interactive=never fetch --quiet --no-tags $GitUrl $Branch }
+    if ($fetchResult.ExitCode -ne 0) {
+        Write-UpdateLines $fetchResult.Output
+        throw "git fetch failed ($($fetchResult.ExitCode))."
     }
 
-    $head = (& $git rev-parse HEAD 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "Could not read local HEAD." }
-    $target = (& $git rev-parse FETCH_HEAD 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { throw "Could not read remote HEAD." }
+    $headResult = Invoke-Native { & $git rev-parse HEAD }
+    if ($headResult.ExitCode -ne 0) { throw "Could not read local HEAD." }
+    $head = ((@($headResult.Output) | Out-String).Trim())
+    $targetResult = Invoke-Native { & $git rev-parse FETCH_HEAD }
+    if ($targetResult.ExitCode -ne 0) { throw "Could not read remote HEAD." }
+    $target = ((@($targetResult.Output) | Out-String).Trim())
 
     if ($head -ne $target) {
-        & $git merge-base --is-ancestor $head $target 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
+        $ancestorResult = Invoke-Native { & $git merge-base --is-ancestor $head $target }
+        if ($ancestorResult.ExitCode -ne 0) {
             Write-UpdateLog "Local HEAD $head is not behind $target. Update skipped."
             exit 3
         }
-        $mergeOut = & $git merge --ff-only FETCH_HEAD 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            Write-UpdateLines $mergeOut
-            throw "git merge failed ($LASTEXITCODE)."
+        $mergeResult = Invoke-Native { & $git merge --ff-only FETCH_HEAD }
+        if ($mergeResult.ExitCode -ne 0) {
+            Write-UpdateLines $mergeResult.Output
+            throw "git merge failed ($($mergeResult.ExitCode))."
         }
         Write-UpdateLog "Fast-forwarded to $target."
     } else {
@@ -720,25 +735,23 @@ try {
     Write-UpdateLog "Building native library."
     Push-Location -LiteralPath (Join-Path $RepoRoot "rust")
     try {
-        $cargoOut = & $cargo build --locked --release -p vnotch-ffi 2>&1
-        $cargoExit = $LASTEXITCODE
+        $cargoResult = Invoke-Native { & $cargo build --locked --release -p vnotch-ffi }
     } finally {
         Pop-Location
     }
-    if ($cargoExit -ne 0) {
-        Write-UpdateLines $cargoOut
-        throw "cargo build failed ($cargoExit)."
+    if ($cargoResult.ExitCode -ne 0) {
+        Write-UpdateLines $cargoResult.Output
+        throw "cargo build failed ($($cargoResult.ExitCode))."
     }
 
     $dotnet = Resolve-Tool "dotnet" $Dotnet
     if (-not $dotnet) { throw "dotnet was not found." }
     Write-UpdateLog "Building app."
     $project = Join-Path $RepoRoot "V-Notch.csproj"
-    $dotnetOut = & $dotnet build $project -c Release --nologo 2>&1
-    $dotnetExit = $LASTEXITCODE
-    if ($dotnetExit -ne 0) {
-        Write-UpdateLines $dotnetOut
-        throw "dotnet build failed ($dotnetExit)."
+    $dotnetResult = Invoke-Native { & $dotnet build $project -c Release --nologo }
+    if ($dotnetResult.ExitCode -ne 0) {
+        Write-UpdateLines $dotnetResult.Output
+        throw "dotnet build failed ($($dotnetResult.ExitCode))."
     }
 
     if (-not (Test-Path -LiteralPath $ExePath)) {
