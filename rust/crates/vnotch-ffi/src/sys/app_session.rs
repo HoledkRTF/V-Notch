@@ -15,7 +15,7 @@ use vnotch_core::seam::FileReparseInspector;
 use vnotch_core::setup::APP_NAME;
 use vnotch_core::setup::install::{
     InstallRequest, SetupInstallHost, SetupInstallOptions, SetupInstallOutcome, SetupProgress,
-    execute_install, initialize_settings_file_with_spotlight,
+    execute_install, initialize_settings_file_with_overrides,
 };
 
 use crate::events::{EventQueue, WM_VNOTCH_WAKE};
@@ -380,12 +380,12 @@ impl SetupInstallHost for Win32InstallHost {
     fn save_settings(
         &mut self,
         language: &str,
-        enable_spotlight: Option<bool>,
+        overrides: &std::collections::BTreeMap<String, bool>,
     ) -> Result<(), VnCoreError> {
         let settings_path = Path::new(&self.roaming_app_data)
             .join(APP_NAME)
             .join("settings.json");
-        initialize_settings_file_with_spotlight(&settings_path, language, enable_spotlight)
+        initialize_settings_file_with_overrides(&settings_path, language, overrides)
     }
 }
 

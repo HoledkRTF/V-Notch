@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -1202,12 +1203,26 @@ public partial class SetupWindow : Window
 
         try
         {
+            IReadOnlyDictionary<string, bool>? overrides = null;
+            if (!_isUpgrade)
+            {
+                overrides = new Dictionary<string, bool>(StringComparer.Ordinal)
+                {
+                    ["AutoStart"] = _startupOptionsPage.StartWithWindows,
+                    ["EnableSpotlight"] = _startupOptionsPage.EnableSpotlight,
+                    ["AutoCheckUpdates"] = _startupOptionsPage.AutoCheckUpdates,
+                    ["EnableHelloGreeting"] = _startupOptionsPage.EnableHelloGreeting,
+                    ["EnableIdleAutoHide"] = _startupOptionsPage.EnableIdleAutoHide,
+                    ["EnableDynamicIslandMode"] = _startupOptionsPage.EnableDynamicIslandMode,
+                };
+            }
+
             var installOptions = new SetupInstallOptions(
                 _sourceDirectory,
                 _directoryPage.InstallPath,
                 _startupOptionsPage.StartWithWindows,
                 _languagePage.SelectedLanguage,
-                _isUpgrade ? null : _startupOptionsPage.EnableSpotlight);
+                overrides);
 
             await _install(installOptions, progress =>
             {
@@ -1647,6 +1662,13 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
     private readonly CheckBox _checkbox;
     private readonly CheckBox _spotlightCheckbox;
     private readonly TextBlock _spotlightHint;
+    private readonly CheckBox _updatesCheckbox;
+    private readonly TextBlock _updatesHint;
+    private readonly CheckBox _greetingCheckbox;
+    private readonly CheckBox _idleHideCheckbox;
+    private readonly TextBlock _idleHideHint;
+    private readonly CheckBox _dynamicIslandCheckbox;
+    private readonly TextBlock _dynamicIslandHint;
 
     public StartupOptionsPage(bool startWithWindows)
     {
@@ -1670,45 +1692,58 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
 
         _optionsPanel = new StackPanel();
 
-        _checkbox = new CheckBox
-        {
-            Content = Loc.Get("setup.startup.checkbox"),
-            IsChecked = startWithWindows,
-            FontSize = 14,
-            FontWeight = FontWeights.Bold,
-            Foreground = VNotch.Services.UiPalette.PrimaryBrush,
-            FontFamily = SetupFonts.SFProDisplayFont
-        };
+        _checkbox = CreateCheckBox(Loc.Get("setup.startup.checkbox"), startWithWindows, 0);
         _optionsPanel.Children.Add(_checkbox);
 
-        _spotlightCheckbox = new CheckBox
-        {
-            Content = Loc.Get("setup.startup.spotlightCheckbox"),
-            IsChecked = true,
-            FontSize = 14,
-            FontWeight = FontWeights.Bold,
-            Foreground = VNotch.Services.UiPalette.PrimaryBrush,
-            FontFamily = SetupFonts.SFProDisplayFont,
-            Margin = new Thickness(0, 20, 0, 0)
-        };
+        _spotlightCheckbox = CreateCheckBox(Loc.Get("setup.startup.spotlightCheckbox"), true, 20);
         _optionsPanel.Children.Add(_spotlightCheckbox);
-
-        _spotlightHint = new TextBlock
-        {
-            Text = Loc.Get("setup.startup.spotlightHint"),
-            FontSize = 12.5,
-            Foreground = new SolidColorBrush(Color.FromArgb(204, 255, 255, 255)),
-            FontFamily = SetupFonts.SFProDisplayFont,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 8, 0, 0)
-        };
+        _spotlightHint = CreateHint(Loc.Get("setup.startup.spotlightHint"));
         _optionsPanel.Children.Add(_spotlightHint);
+
+        _updatesCheckbox = CreateCheckBox(Loc.Get("setup.startup.updatesCheckbox"), true, 18);
+        _optionsPanel.Children.Add(_updatesCheckbox);
+        _updatesHint = CreateHint(Loc.Get("setup.startup.updatesHint"));
+        _optionsPanel.Children.Add(_updatesHint);
+
+        _greetingCheckbox = CreateCheckBox(Loc.Get("setup.startup.greetingCheckbox"), true, 18);
+        _optionsPanel.Children.Add(_greetingCheckbox);
+
+        _idleHideCheckbox = CreateCheckBox(Loc.Get("setup.startup.idleHideCheckbox"), false, 18);
+        _optionsPanel.Children.Add(_idleHideCheckbox);
+        _idleHideHint = CreateHint(Loc.Get("setup.startup.idleHideHint"));
+        _optionsPanel.Children.Add(_idleHideHint);
+
+        _dynamicIslandCheckbox = CreateCheckBox(Loc.Get("setup.startup.dynamicIslandCheckbox"), false, 18);
+        _optionsPanel.Children.Add(_dynamicIslandCheckbox);
+        _dynamicIslandHint = CreateHint(Loc.Get("setup.startup.dynamicIslandHint"));
+        _optionsPanel.Children.Add(_dynamicIslandHint);
 
         Grid.SetRow(_optionsPanel, 2);
         grid.Children.Add(_optionsPanel);
 
         Content = grid;
     }
+
+    private static CheckBox CreateCheckBox(string content, bool isChecked, double topMargin) => new()
+    {
+        Content = content,
+        IsChecked = isChecked,
+        FontSize = 14,
+        FontWeight = FontWeights.Bold,
+        Foreground = VNotch.Services.UiPalette.PrimaryBrush,
+        FontFamily = SetupFonts.SFProDisplayFont,
+        Margin = new Thickness(0, topMargin, 0, 0)
+    };
+
+    private static TextBlock CreateHint(string text) => new()
+    {
+        Text = text,
+        FontSize = 12.5,
+        Foreground = new SolidColorBrush(Color.FromArgb(204, 255, 255, 255)),
+        FontFamily = SetupFonts.SFProDisplayFont,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 8, 0, 0)
+    };
 
     public void RefreshLocalization()
     {
@@ -1717,6 +1752,13 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
         _checkbox.Content = Loc.Get("setup.startup.checkbox");
         _spotlightCheckbox.Content = Loc.Get("setup.startup.spotlightCheckbox");
         _spotlightHint.Text = Loc.Get("setup.startup.spotlightHint");
+        _updatesCheckbox.Content = Loc.Get("setup.startup.updatesCheckbox");
+        _updatesHint.Text = Loc.Get("setup.startup.updatesHint");
+        _greetingCheckbox.Content = Loc.Get("setup.startup.greetingCheckbox");
+        _idleHideCheckbox.Content = Loc.Get("setup.startup.idleHideCheckbox");
+        _idleHideHint.Text = Loc.Get("setup.startup.idleHideHint");
+        _dynamicIslandCheckbox.Content = Loc.Get("setup.startup.dynamicIslandCheckbox");
+        _dynamicIslandHint.Text = Loc.Get("setup.startup.dynamicIslandHint");
     }
 
     public IReadOnlyList<UIElement> GetAnimatedElements()
@@ -1727,6 +1769,14 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
     public bool StartWithWindows => _checkbox.IsChecked == true;
 
     public bool EnableSpotlight => _spotlightCheckbox.IsChecked == true;
+
+    public bool AutoCheckUpdates => _updatesCheckbox.IsChecked == true;
+
+    public bool EnableHelloGreeting => _greetingCheckbox.IsChecked == true;
+
+    public bool EnableIdleAutoHide => _idleHideCheckbox.IsChecked == true;
+
+    public bool EnableDynamicIslandMode => _dynamicIslandCheckbox.IsChecked == true;
 }
 
 public class CancelSetupPage : UserControl, ISetupAnimatedPage

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -61,13 +62,17 @@ internal static unsafe partial class SetupInstallBridge
             case 2: callbacks.ConfigureStartup(data[0].GetString()!, data[1].GetBoolean()); break;
             case 3: callbacks.RegisterUninstall(data[0].GetString()!, data[1].GetString()!); break;
             case 4:
-                bool? enableSpotlight = data[1].ValueKind switch
+                Dictionary<string, bool>? overrides = null;
+                if (data[1].ValueKind == JsonValueKind.Object)
                 {
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    _ => null
-                };
-                callbacks.SaveSettings(data[0].GetString()!, enableSpotlight);
+                    overrides = new Dictionary<string, bool>(StringComparer.Ordinal);
+                    foreach (JsonProperty property in data[1].EnumerateObject())
+                    {
+                        if (property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            overrides[property.Name] = property.Value.GetBoolean();
+                    }
+                }
+                callbacks.SaveSettings(data[0].GetString()!, overrides);
                 break;
             case 5:
                 string key = data.GetProperty("statusKey").GetString()!;

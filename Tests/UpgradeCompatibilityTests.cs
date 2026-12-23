@@ -69,7 +69,7 @@ public sealed class UpgradeCompatibilityTests : IDisposable
         byte[] original = await File.ReadAllBytesAsync(path);
         await SetupOperations.InstallAsync(new(source, installed, false, "en"), _ => { },
             new(() => Task.CompletedTask, (_, _) => { }, (_, _) => { }, (_, _) => { },
-                (language, enableSpotlight) => SetupOperations.InitializeSettingsFile(path, language, enableSpotlight)));
+                (language, overrides) => SetupOperations.InitializeSettingsFile(path, language, overrides)));
 
         Assert.Equal("new app payload", await File.ReadAllTextAsync(Path.Combine(installed, "V-Notch.exe")));
         Assert.Equal(original, await File.ReadAllBytesAsync(path));

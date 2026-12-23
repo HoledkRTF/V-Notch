@@ -70,9 +70,9 @@ impl SetupInstallHost for Host<'_> {
     fn save_settings(
         &mut self,
         language: &str,
-        enable_spotlight: Option<bool>,
+        overrides: &std::collections::BTreeMap<String, bool>,
     ) -> Result<(), VnCoreError> {
-        self.call(4, &(language, enable_spotlight))
+        self.call(4, &(language, overrides))
     }
 }
 

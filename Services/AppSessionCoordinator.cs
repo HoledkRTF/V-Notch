@@ -78,7 +78,7 @@ internal sealed class AppSessionCoordinator : IDisposable, IAsyncDisposable
             installDirectory = options.InstallDirectory,
             startWithWindows = options.StartWithWindows,
             language = options.Language,
-            enableSpotlight = options.EnableSpotlight
+            settingsOverrides = options.SettingsOverrides
         });
 
         ulong jobId = _handle.StartInstallJob(optionsJson);

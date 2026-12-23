@@ -53,7 +53,7 @@ enum Request {
         path: String,
         language: String,
         #[serde(default)]
-        enable_spotlight: Option<bool>,
+        overrides: Option<std::collections::BTreeMap<String, bool>>,
     },
     Launch {
         exe: String,
@@ -169,12 +169,15 @@ fn execute_files(request: Request) -> Result<Value, VnCoreError> {
         Request::InitializeSettings {
             path,
             language,
-            enable_spotlight,
-        } => vnotch_core::setup::install::initialize_settings_file_with_spotlight(
-            Path::new(&path),
-            &language,
-            enable_spotlight,
-        ),
+            overrides,
+        } => {
+            let overrides = overrides.unwrap_or_default();
+            vnotch_core::setup::install::initialize_settings_file_with_overrides(
+                Path::new(&path),
+                &language,
+                &overrides,
+            )
+        }
         Request::Shortcut {
             path,
             target,

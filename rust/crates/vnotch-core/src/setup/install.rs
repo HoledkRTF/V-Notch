@@ -34,9 +34,9 @@ pub struct SetupInstallOptions {
     /// Selected UI language code (e.g. `"en"`, `"vi"`).
     #[serde(default = "default_language")]
     pub language: String,
-    /// Spotlight `Alt+Space` preference. `None` leaves existing settings unchanged.
+    /// Optional settings.json values to write after install. Keys use settings.json field names.
     #[serde(default)]
-    pub enable_spotlight: Option<bool>,
+    pub settings_overrides: Option<BTreeMap<String, bool>>,
 }
 
 fn default_language() -> String {
@@ -166,15 +166,29 @@ pub trait SetupInstallHost {
         install_dir: &Path,
     ) -> Result<(), VnCoreError>;
 
-    /// Initializes `settings.json` with `language` when absent and applies `enable_spotlight` when given.
+    /// Initializes `settings.json` with `language` when absent and applies `overrides` when given.
     ///
     /// # Errors
     /// Returns [`VnCoreError`] if initialization fails.
     fn save_settings(
         &mut self,
         language: &str,
-        enable_spotlight: Option<bool>,
+        overrides: &BTreeMap<String, bool>,
     ) -> Result<(), VnCoreError>;
+}
+
+/// Applies a supported `settings.json` field override. Returns `false` for unknown keys.
+fn apply_setting_override(settings: &mut NotchSettings, key: &str, enabled: bool) -> bool {
+    match key {
+        "AutoStart" => settings.auto_start = enabled,
+        "EnableSpotlight" => settings.enable_spotlight = enabled,
+        "AutoCheckUpdates" => settings.auto_check_updates = enabled,
+        "EnableIdleAutoHide" => settings.enable_idle_auto_hide = enabled,
+        "EnableHelloGreeting" => settings.enable_hello_greeting = enabled,
+        "EnableDynamicIslandMode" => settings.enable_dynamic_island_mode = enabled,
+        _ => return false,
+    }
+    true
 }
 
 /// Creates `settings_path` with `language` and `CURRENT_SETTINGS_VERSION` only if absent.
@@ -182,25 +196,25 @@ pub trait SetupInstallHost {
 /// # Errors
 /// Returns [`VnCoreError`] if serialization or file creation fails.
 pub fn initialize_settings_file(settings_path: &Path, language: &str) -> Result<(), VnCoreError> {
-    initialize_settings_file_with_spotlight(settings_path, language, None)
+    initialize_settings_file_with_overrides(settings_path, language, &BTreeMap::new())
 }
 
-/// Creates `settings_path` like [`initialize_settings_file`] and applies `enable_spotlight` when given.
+/// Creates `settings_path` like [`initialize_settings_file`] and applies `overrides` when given.
 ///
-/// When `enable_spotlight` is `Some`, an existing settings file keeps all other values and only
-/// `EnableSpotlight` changes.
+/// When `overrides` is non-empty, an existing settings file keeps all other values and only
+/// supported fields listed in `overrides` change.
 ///
 /// # Errors
 /// Returns [`VnCoreError`] if serialization or file writing fails.
-pub fn initialize_settings_file_with_spotlight(
+pub fn initialize_settings_file_with_overrides(
     settings_path: &Path,
     language: &str,
-    enable_spotlight: Option<bool>,
+    overrides: &BTreeMap<String, bool>,
 ) -> Result<(), VnCoreError> {
     if settings_path.exists() {
-        let Some(enabled) = enable_spotlight else {
+        if overrides.is_empty() {
             return Ok(());
-        };
+        }
         let raw =
             fs::read_to_string(settings_path).map_err(|e| VnCoreError::Failure(e.to_string()))?;
         let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
@@ -209,10 +223,20 @@ pub fn initialize_settings_file_with_spotlight(
         let Some(object) = value.as_object_mut() else {
             return Ok(());
         };
-        object.insert(
-            "EnableSpotlight".to_owned(),
-            serde_json::Value::Bool(enabled),
-        );
+        let mut changed = false;
+        for (key, enabled) in overrides {
+            let mut probe = NotchSettings::default();
+            if !apply_setting_override(&mut probe, key, *enabled) {
+                continue;
+            }
+            if object.get(key).and_then(serde_json::Value::as_bool) != Some(*enabled) {
+                object.insert(key.clone(), serde_json::Value::Bool(*enabled));
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok(());
+        }
         let json = serde_json::to_string_pretty(&value)
             .map_err(|e| VnCoreError::Failure(e.to_string()))?;
         return fs::write(settings_path, json).map_err(|e| VnCoreError::Failure(e.to_string()));
@@ -222,12 +246,14 @@ pub fn initialize_settings_file_with_spotlight(
     {
         fs::create_dir_all(parent).map_err(|e| VnCoreError::Failure(e.to_string()))?;
     }
-    let settings = NotchSettings {
+    let mut settings = NotchSettings {
         language: language.to_owned(),
         settings_version: CURRENT_SETTINGS_VERSION,
-        enable_spotlight: enable_spotlight.unwrap_or(true),
         ..NotchSettings::default()
     };
+    for (key, enabled) in overrides {
+        apply_setting_override(&mut settings, key, *enabled);
+    }
     let json =
         serde_json::to_string_pretty(&settings).map_err(|e| VnCoreError::Failure(e.to_string()))?;
     let mut file = OpenOptions::new()
@@ -625,8 +651,8 @@ fn run_post_commit_steps(ctx: &mut InstallContext<'_>, total: u32) -> Result<(),
         "setup.install.savingPreferences",
         total,
     );
-    ctx.host
-        .save_settings(&ctx.options.language, ctx.options.enable_spotlight)?;
+    let overrides = ctx.options.settings_overrides.clone().unwrap_or_default();
+    ctx.host.save_settings(&ctx.options.language, &overrides)?;
     emit_ctx_step(ctx, SetupStage::Done, "setup.install.complete", total);
     Ok(())
 }
@@ -814,14 +840,10 @@ mod tests {
         fn save_settings(
             &mut self,
             language: &str,
-            enable_spotlight: Option<bool>,
+            overrides: &BTreeMap<String, bool>,
         ) -> Result<(), VnCoreError> {
             self.trace.push(format!("settings:{language}"));
-            initialize_settings_file_with_spotlight(
-                &self.settings_path,
-                language,
-                enable_spotlight,
-            )
+            initialize_settings_file_with_overrides(&self.settings_path, language, overrides)
         }
     }
 
@@ -850,7 +872,7 @@ mod tests {
             install_directory: dest.to_string_lossy().into_owned(),
             start_with_windows: true,
             language: "vi".to_owned(),
-            enable_spotlight: None,
+            settings_overrides: None,
         };
         let req = InstallRequest {
             options: &opts,
@@ -883,7 +905,7 @@ mod tests {
             install_directory: dest.to_string_lossy().into_owned(),
             start_with_windows,
             language: "vi".to_owned(),
-            enable_spotlight: None,
+            settings_overrides: None,
         };
         execute_install(
             &InstallRequest {
@@ -985,17 +1007,27 @@ mod tests {
 
     #[test]
     #[cfg_attr(miri, ignore)]
-    fn initial_settings_apply_spotlight_choice_only_when_requested() {
+    fn initial_settings_apply_overrides_only_when_requested() {
         let base = std::env::temp_dir().join(format!("vnotch-inst-spot-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let path = base.join("settings.json");
 
-        initialize_settings_file_with_spotlight(&path, "vi", Some(false)).unwrap();
+        let overrides = BTreeMap::from([
+            ("EnableSpotlight".to_owned(), false),
+            ("AutoCheckUpdates".to_owned(), false),
+            ("EnableIdleAutoHide".to_owned(), true),
+            ("UnknownField".to_owned(), false),
+        ]);
+        initialize_settings_file_with_overrides(&path, "vi", &overrides).unwrap();
         let created: NotchSettings =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(created.language, "vi");
         assert!(!created.enable_spotlight);
+        assert!(!created.auto_check_updates);
+        assert!(created.enable_idle_auto_hide);
+        assert!(created.enable_hello_greeting);
+        assert!(!fs::read_to_string(&path).unwrap().contains("UnknownField"));
 
         initialize_settings_file(&path, "en").unwrap();
         let untouched: NotchSettings =
@@ -1003,11 +1035,14 @@ mod tests {
         assert_eq!(untouched.language, "vi");
         assert!(!untouched.enable_spotlight);
 
-        initialize_settings_file_with_spotlight(&path, "en", Some(true)).unwrap();
+        let update = BTreeMap::from([("EnableSpotlight".to_owned(), true)]);
+        initialize_settings_file_with_overrides(&path, "en", &update).unwrap();
         let updated: NotchSettings =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(updated.language, "vi");
         assert!(updated.enable_spotlight);
+        assert!(!updated.auto_check_updates);
+        assert!(updated.enable_idle_auto_hide);
         let _ = fs::remove_dir_all(&base);
     }
 }
