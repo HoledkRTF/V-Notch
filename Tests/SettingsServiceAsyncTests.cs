@@ -50,6 +50,30 @@ public sealed class SettingsServiceAsyncTests : IDisposable
     }
 
     [Fact]
+    public void ShortcutHotkeysKeepAwakeAndLyricExtraTextPersistThroughNativeStore()
+    {
+        using var directory = new TempFolder();
+        string path = Path.Combine(directory.Path, "settings.json");
+        using var service = new SettingsService(path);
+        service.Save(new NotchSettings
+        {
+            ToggleNotchHotkey = "Ctrl+Alt+N",
+            KeepAwakeHotkey = "Ctrl+Alt+K",
+            MuteMicHotkey = "Ctrl+Alt+M",
+            TimerHotkey = "Ctrl+Alt+T",
+            KeepAwakeMinutes = 60,
+            EnableLyricExtraText = false
+        });
+        var loaded = service.Load();
+        Assert.Equal("Ctrl+Alt+N", loaded.ToggleNotchHotkey);
+        Assert.Equal("Ctrl+Alt+K", loaded.KeepAwakeHotkey);
+        Assert.Equal("Ctrl+Alt+M", loaded.MuteMicHotkey);
+        Assert.Equal("Ctrl+Alt+T", loaded.TimerHotkey);
+        Assert.Equal(60, loaded.KeepAwakeMinutes);
+        Assert.False(loaded.EnableLyricExtraText);
+    }
+
+    [Fact]
     public async Task SaveAsync_ViaInterface_ExecutesAsynchronouslyAndPersists()
     {
         ISettingsService interfaceRef = _service;
