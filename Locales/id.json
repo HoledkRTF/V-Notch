@@ -689,6 +689,8 @@
   "setup.startup.checkbox": "Jalankan V-Notch saat Windows menyala",
   "setup.startup.description": "Atur bagaimana V-Notch dimulai bersama sistem operasi Anda.",
   "setup.startup.headline": "Opsi Startup",
+  "setup.startup.spotlightCheckbox": "Gunakan Alt+Space untuk Spotlight",
+  "setup.startup.spotlightHint": "Matikan opsi ini jika aplikasi lain memakai Alt+Space.",
   "setup.step.about": "04  Tentang",
   "setup.step.finish": "08  Selesai",
   "setup.step.install": "07  Instal",

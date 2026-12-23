@@ -15,7 +15,8 @@ internal sealed record SetupInstallOptions(
     string SourceDirectory,
     string InstallDirectory,
     bool StartWithWindows,
-    string Language = "en");
+    string Language = "en",
+    bool? EnableSpotlight = null);
 
 internal sealed record SetupProgressInfo(
     string StatusText,
@@ -28,7 +29,7 @@ internal sealed record SetupInstallCallbacks(
     Action<string, string> CreateShortcuts,
     Action<string, bool> ConfigureStartup,
     Action<string, string> RegisterUninstall,
-    Action<string> SaveSettings);
+    Action<string, bool?> SaveSettings);
 
 internal static class SetupOperations
 {
@@ -183,8 +184,8 @@ internal static class SetupOperations
         SetupUtilitiesNative.Execute<bool>(new { operation = "configureStartup", key = key.Name, exe = installedExePath, start = startWithWindows });
     }
 
-    internal static void InitializeSettingsFile(string settingsPath, string language) =>
-        SetupUtilitiesNative.Execute<bool>(new { operation = "initializeSettings", path = settingsPath, language });
+    internal static void InitializeSettingsFile(string settingsPath, string language, bool? enableSpotlight = null) =>
+        SetupUtilitiesNative.Execute<bool>(new { operation = "initializeSettings", path = settingsPath, language, enableSpotlight });
 
     internal static void RegisterUninstall(string installedExePath, string installDirectory, Func<string, RegistryKey?> openKey)
     {

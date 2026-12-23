@@ -689,6 +689,8 @@
   "setup.startup.checkbox": "Windows başladığında V-Notch'u otomatik başlat",
   "setup.startup.description": "V-Notch'un bilgisayarınızla birlikte nasıl açılacağını ayarlayın.",
   "setup.startup.headline": "Başlangıç Seçenekleri",
+  "setup.startup.spotlightCheckbox": "Spotlight için Alt+Space kullan",
+  "setup.startup.spotlightHint": "Başka bir uygulama Alt+Space kullanıyorsa bunu kapatın.",
   "setup.step.about": "04  Hakkında",
   "setup.step.finish": "08  Bitir",
   "setup.step.install": "07  Yükle",

@@ -689,6 +689,8 @@
   "setup.startup.checkbox": "Chạy V-Notch khi Windows khởi động",
   "setup.startup.description": "Chọn có khởi động V-Notch cùng Windows hay không.",
   "setup.startup.headline": "Tùy chọn khởi động",
+  "setup.startup.spotlightCheckbox": "Dùng Alt+Space cho Spotlight",
+  "setup.startup.spotlightHint": "Tắt tùy chọn này nếu ứng dụng khác dùng Alt+Space.",
   "setup.step.about": "04  Giới thiệu",
   "setup.step.finish": "08  Hoàn tất",
   "setup.step.install": "07  Cài đặt",

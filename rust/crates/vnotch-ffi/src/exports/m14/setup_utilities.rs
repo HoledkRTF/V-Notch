@@ -52,6 +52,8 @@ enum Request {
     InitializeSettings {
         path: String,
         language: String,
+        #[serde(default)]
+        enable_spotlight: Option<bool>,
     },
     Launch {
         exe: String,
@@ -164,9 +166,15 @@ fn execute_registration(request: Request) -> Result<Value, VnCoreError> {
 }
 fn execute_files(request: Request) -> Result<Value, VnCoreError> {
     let result = match request {
-        Request::InitializeSettings { path, language } => {
-            vnotch_core::setup::install::initialize_settings_file(Path::new(&path), &language)
-        }
+        Request::InitializeSettings {
+            path,
+            language,
+            enable_spotlight,
+        } => vnotch_core::setup::install::initialize_settings_file_with_spotlight(
+            Path::new(&path),
+            &language,
+            enable_spotlight,
+        ),
         Request::Shortcut {
             path,
             target,

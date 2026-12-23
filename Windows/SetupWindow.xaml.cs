@@ -1206,7 +1206,8 @@ public partial class SetupWindow : Window
                 _sourceDirectory,
                 _directoryPage.InstallPath,
                 _startupOptionsPage.StartWithWindows,
-                _languagePage.SelectedLanguage);
+                _languagePage.SelectedLanguage,
+                _isUpgrade ? null : _startupOptionsPage.EnableSpotlight);
 
             await _install(installOptions, progress =>
             {
@@ -1642,7 +1643,10 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
 {
     private readonly TextBlock _headline;
     private readonly TextBlock _description;
+    private readonly StackPanel _optionsPanel;
     private readonly CheckBox _checkbox;
+    private readonly CheckBox _spotlightCheckbox;
+    private readonly TextBlock _spotlightHint;
 
     public StartupOptionsPage(bool startWithWindows)
     {
@@ -1664,6 +1668,8 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
         Grid.SetRow(_description, 1);
         grid.Children.Add(_description);
 
+        _optionsPanel = new StackPanel();
+
         _checkbox = new CheckBox
         {
             Content = Loc.Get("setup.startup.checkbox"),
@@ -1673,8 +1679,33 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
             Foreground = VNotch.Services.UiPalette.PrimaryBrush,
             FontFamily = SetupFonts.SFProDisplayFont
         };
-        Grid.SetRow(_checkbox, 2);
-        grid.Children.Add(_checkbox);
+        _optionsPanel.Children.Add(_checkbox);
+
+        _spotlightCheckbox = new CheckBox
+        {
+            Content = Loc.Get("setup.startup.spotlightCheckbox"),
+            IsChecked = true,
+            FontSize = 14,
+            FontWeight = FontWeights.Bold,
+            Foreground = VNotch.Services.UiPalette.PrimaryBrush,
+            FontFamily = SetupFonts.SFProDisplayFont,
+            Margin = new Thickness(0, 20, 0, 0)
+        };
+        _optionsPanel.Children.Add(_spotlightCheckbox);
+
+        _spotlightHint = new TextBlock
+        {
+            Text = Loc.Get("setup.startup.spotlightHint"),
+            FontSize = 12.5,
+            Foreground = new SolidColorBrush(Color.FromArgb(204, 255, 255, 255)),
+            FontFamily = SetupFonts.SFProDisplayFont,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        _optionsPanel.Children.Add(_spotlightHint);
+
+        Grid.SetRow(_optionsPanel, 2);
+        grid.Children.Add(_optionsPanel);
 
         Content = grid;
     }
@@ -1684,14 +1715,18 @@ public class StartupOptionsPage : UserControl, ISetupAnimatedPage
         _headline.Text = Loc.Get("setup.startup.headline");
         _description.Text = Loc.Get("setup.startup.description");
         _checkbox.Content = Loc.Get("setup.startup.checkbox");
+        _spotlightCheckbox.Content = Loc.Get("setup.startup.spotlightCheckbox");
+        _spotlightHint.Text = Loc.Get("setup.startup.spotlightHint");
     }
 
     public IReadOnlyList<UIElement> GetAnimatedElements()
     {
-        return new UIElement[] { _headline, _description, _checkbox };
+        return new UIElement[] { _headline, _description, _optionsPanel };
     }
 
     public bool StartWithWindows => _checkbox.IsChecked == true;
+
+    public bool EnableSpotlight => _spotlightCheckbox.IsChecked == true;
 }
 
 public class CancelSetupPage : UserControl, ISetupAnimatedPage

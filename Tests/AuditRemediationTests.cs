@@ -114,7 +114,7 @@ public sealed class AuditRemediationTests : IDisposable
             File.WriteAllText(Path.Combine(install, name), "old " + name);
         }
         File.WriteAllText(Path.Combine(install, "personal.txt"), "unrelated data");
-        var callbacks = new SetupInstallCallbacks(() => Task.CompletedTask, (_, _) => { }, (_, _) => { }, (_, _) => { }, _ => { });
+        var callbacks = new SetupInstallCallbacks(() => Task.CompletedTask, (_, _) => { }, (_, _) => { }, (_, _) => { }, (_, _) => { });
         await Assert.ThrowsAsync<IOException>(() => SetupOperations.InstallAsync(new(source, install, false), progress =>
         {
             if (!progress.IsIndeterminate && progress.CurrentStep == 1) throw new IOException("Interrupted after the first replacement.");

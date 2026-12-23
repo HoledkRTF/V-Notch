@@ -67,8 +67,12 @@ impl SetupInstallHost for Host<'_> {
     fn register_uninstall(&mut self, exe: &Path, dir: &Path) -> Result<(), VnCoreError> {
         self.call(3, &(exe, dir))
     }
-    fn save_settings(&mut self, language: &str) -> Result<(), VnCoreError> {
-        self.call(4, &language)
+    fn save_settings(
+        &mut self,
+        language: &str,
+        enable_spotlight: Option<bool>,
+    ) -> Result<(), VnCoreError> {
+        self.call(4, &(language, enable_spotlight))
     }
 }
 

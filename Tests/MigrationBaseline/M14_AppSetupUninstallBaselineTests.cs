@@ -119,7 +119,7 @@ public sealed class M14_AppSetupUninstallBaselineTests : IDisposable
             CreateShortcuts: (exe, dir) => trace?.Add($"shortcuts:{exe}|{dir}"),
             ConfigureStartup: (exe, enabled) => trace?.Add($"startup:{exe}|{enabled}"),
             RegisterUninstall: (exe, dir) => trace?.Add($"register:{exe}|{dir}"),
-            SaveSettings: lang => trace?.Add($"settings:{lang}"));
+            SaveSettings: (lang, _) => trace?.Add($"settings:{lang}"));
     }
 
     [Fact]

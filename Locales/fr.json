@@ -689,6 +689,8 @@
   "setup.startup.checkbox": "Lancer V-Notch au démarrage de Windows",
   "setup.startup.description": "Configurez comment V-Notch démarre avec votre système.",
   "setup.startup.headline": "Options de démarrage",
+  "setup.startup.spotlightCheckbox": "Utiliser Alt+Space pour Spotlight",
+  "setup.startup.spotlightHint": "Désactivez cette option si une autre application utilise Alt+Space.",
   "setup.step.about": "04  À propos",
   "setup.step.finish": "08  Terminer",
   "setup.step.install": "07  Installation",

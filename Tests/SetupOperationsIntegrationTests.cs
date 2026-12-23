@@ -133,7 +133,7 @@ public sealed class SetupOperationsIntegrationTests
             (exe, folder) => { Assert.Equal(installedExe, exe); Assert.Equal(install, folder); Assert.True(File.Exists(exe)); calls.Add("shortcuts"); },
             (exe, start) => { Assert.Equal(installedExe, exe); Assert.Equal(startup, start); calls.Add("startup"); },
             (exe, folder) => { Assert.Equal(installedExe, exe); Assert.Equal(install, folder); calls.Add("uninstall"); },
-            language => { Assert.Equal("vi", language); calls.Add("settings"); });
+            (language, _) => { Assert.Equal("vi", language); calls.Add("settings"); });
         await SetupOperations.InstallAsync(new(source, install, startup, "vi"), progress.Add, callbacks);
         Assert.Equal("fixture executable", await File.ReadAllTextAsync(installedExe));
         Assert.Equal("fixture asset", await File.ReadAllTextAsync(Path.Combine(install, "Assets", "fixture.txt")));
@@ -153,7 +153,7 @@ public sealed class SetupOperationsIntegrationTests
         string source = Path.Combine(fixture.Root, "source");
         if (sourceExists) Directory.CreateDirectory(source);
         int registrations = 0;
-        var callbacks = new SetupInstallCallbacks(() => { registrations++; return Task.CompletedTask; }, (_, _) => registrations++, (_, _) => registrations++, (_, _) => registrations++, _ => registrations++);
+        var callbacks = new SetupInstallCallbacks(() => { registrations++; return Task.CompletedTask; }, (_, _) => registrations++, (_, _) => registrations++, (_, _) => registrations++, (_, _) => registrations++);
         Task operation = SetupOperations.InstallAsync(new(source, Path.Combine(fixture.Root, "installed"), false), _ => registrations++, callbacks);
         if (sourceExists) await Assert.ThrowsAsync<FileNotFoundException>(() => operation);
         else await Assert.ThrowsAsync<DirectoryNotFoundException>(() => operation);

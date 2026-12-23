@@ -689,6 +689,8 @@
   "setup.startup.checkbox": "Windows 시작 시 V-Notch 자동 실행",
   "setup.startup.description": "부팅 시 V-Notch가 함께 시작되도록 설정합니다.",
   "setup.startup.headline": "시작 옵션",
+  "setup.startup.spotlightCheckbox": "Spotlight에 Alt+Space 사용",
+  "setup.startup.spotlightHint": "다른 앱이 Alt+Space를 사용하면 이 옵션을 끄세요.",
   "setup.step.about": "04  소개",
   "setup.step.finish": "08  완료",
   "setup.step.install": "07  설치",

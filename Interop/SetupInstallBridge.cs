@@ -60,7 +60,15 @@ internal static unsafe partial class SetupInstallBridge
             case 1: callbacks.CreateShortcuts(data[0].GetString()!, data[1].GetString()!); break;
             case 2: callbacks.ConfigureStartup(data[0].GetString()!, data[1].GetBoolean()); break;
             case 3: callbacks.RegisterUninstall(data[0].GetString()!, data[1].GetString()!); break;
-            case 4: callbacks.SaveSettings(data.GetString()!); break;
+            case 4:
+                bool? enableSpotlight = data[1].ValueKind switch
+                {
+                    JsonValueKind.True => true,
+                    JsonValueKind.False => false,
+                    _ => null
+                };
+                callbacks.SaveSettings(data[0].GetString()!, enableSpotlight);
+                break;
             case 5:
                 string key = data.GetProperty("statusKey").GetString()!;
                 if (key == "setup.install.complete") break;

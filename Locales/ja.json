@@ -689,6 +689,8 @@
   "setup.startup.checkbox": "Windowsの起動時にV-Notchを実行する",
   "setup.startup.description": "システム起動時のV-Notchの動作を設定します。",
   "setup.startup.headline": "スタートアップ設定",
+  "setup.startup.spotlightCheckbox": "Alt+Space を Spotlight に使う",
+  "setup.startup.spotlightHint": "別のアプリが Alt+Space を使う場合はオフにしてください。",
   "setup.step.about": "04  プロジェクト概要",
   "setup.step.finish": "08  完了",
   "setup.step.install": "07  インストール",

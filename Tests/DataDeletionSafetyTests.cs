@@ -164,7 +164,7 @@ public sealed class DataDeletionSafetyTests : IDisposable
         finally { Directory.Delete(link); }
     }
 
-    private static readonly SetupInstallCallbacks Callbacks = new(() => Task.CompletedTask, (_, _) => { }, (_, _) => { }, (_, _) => { }, _ => { });
+    private static readonly SetupInstallCallbacks Callbacks = new(() => Task.CompletedTask, (_, _) => { }, (_, _) => { }, (_, _) => { }, (_, _) => { });
 
     [Fact]
     public async Task UnreadableSettingsCannotBeReplacedByAnAutomaticSave()
