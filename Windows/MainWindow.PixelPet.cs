@@ -73,15 +73,18 @@ public partial class MainWindow
             {
                 ShowMusicVisualizer(animate: false);
             }
-            return;
+        }
+        else
+        {
+            CompactPixelPet.Visibility = Visibility.Collapsed;
+            if (_isMusicCompactMode && !_isClipboardPeekActive && !_isVolumeIndicatorActive &&
+                _compactPillArbiter.ActiveSlot == CompactPillSlot.None)
+            {
+                ShowMusicVisualizer(animate: false);
+            }
         }
 
-        CompactPixelPet.Visibility = Visibility.Collapsed;
-        if (_isMusicCompactMode && !_isClipboardPeekActive && !_isVolumeIndicatorActive &&
-            _compactPillArbiter.ActiveSlot == CompactPillSlot.None)
-        {
-            ShowMusicVisualizer(animate: false);
-        }
+        if (_privacyIndicatorsVisible) UpdatePrivacyDotPosition(animate: true);
     }
 
     private void UpdateExpandedPetVisibility()

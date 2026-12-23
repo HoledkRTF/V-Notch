@@ -15,9 +15,32 @@ public partial class MainWindow
     private PrivacyIndicatorState _lastPrivacyState = PrivacyIndicatorState.Empty;
 
     private const double PrivacyDotDefaultRightMargin = 27.0;
-    private const double PrivacyDotCompactMusicRightMargin = 34.0;
+    private const double PrivacyDotCompactGap = 8.0;
+    private const double CompactVizLayoutWidth = 18.0; // MusicViz Width(22) + Margin.Right(-4)
+    private const double CompactPetLayoutWidth = 20.0; // CompactPixelPet Width(22) + Margin.Right(-2)
+    private const double CompactLyricDefaultHorizontalMargin = 8.0;
+    private const double CompactLyricPrivacyHorizontalMargin =
+        PrivacyDotCompactGap + PrivacyDotSize + PrivacyDotCompactGap;
     private const double PrivacyDotTopMargin = 11.2;
     private const double PrivacyDotSize = 7.0;
+
+    internal static double GetPrivacyDotRightMargin(
+        bool compact,
+        bool islandMode,
+        bool petVisible,
+        bool pausedPet)
+    {
+        if (!compact)
+            return PrivacyDotDefaultRightMargin;
+
+        double contentRight = islandMode ? 12.0 : 8.0;
+        double trailingWidth = 0.0;
+        if (!(petVisible && pausedPet))
+            trailingWidth += CompactVizLayoutWidth;
+        if (petVisible)
+            trailingWidth += CompactPetLayoutWidth;
+        return contentRight + trailingWidth + PrivacyDotCompactGap;
+    }
 
     private static readonly Color _micColor = Color.FromRgb(0xFF, 0x95, 0x00);
     private static readonly Color _camColor = Color.FromRgb(0x30, 0xD1, 0x58);
@@ -177,6 +200,7 @@ public partial class MainWindow
             if (_privacyIndicatorsVisible) return;
             PrivacyIndicatorPanel.Visibility = Visibility.Collapsed;
             PrivacyDot.Visibility = Visibility.Collapsed;
+            SyncCompactLyricMarginForPrivacyDot();
         };
         PrivacyIndicatorPanel.BeginAnimation(OpacityProperty, fadeOut);
 
@@ -191,6 +215,7 @@ public partial class MainWindow
         PrivacyIndicatorPanel.BeginAnimation(OpacityProperty, null);
         PrivacyIndicatorPanel.Opacity = 0;
         PrivacyIndicatorPanel.Visibility = Visibility.Collapsed;
+        SyncCompactLyricMarginForPrivacyDot();
     }
 
     private void RestorePrivacyDotVisibility()
@@ -211,20 +236,34 @@ public partial class MainWindow
         StartBreathingAnimation(PrivacyDot);
     }
 
+    private void SyncCompactLyricMarginForPrivacyDot()
+    {
+        if (CompactLyricText == null) return;
+        bool reserve = _privacyIndicatorsVisible && !IsPrivacyDotSuppressed && _isMusicCompactMode && !_isExpanded;
+        double hMargin = reserve ? CompactLyricPrivacyHorizontalMargin : CompactLyricDefaultHorizontalMargin;
+        var target = new Thickness(hMargin, 0, hMargin, 0);
+        if (CompactLyricText.Margin != target)
+            CompactLyricText.Margin = target;
+    }
+
     private void UpdatePrivacyDotPosition(bool animate = false)
     {
         bool compact = _isMusicCompactMode && !_isExpanded;
-        double right = compact ? PrivacyDotCompactMusicRightMargin : PrivacyDotDefaultRightMargin;
+        double right = GetPrivacyDotRightMargin(
+            compact,
+            _settings.EnableDynamicIslandMode,
+            _compactPetVisible,
+            _compactPausedPetVisible);
 
         double top = PrivacyDotTopMargin;
         bool isCollapsed = !_isExpanded && !_isMusicExpanded;
-        if (isCollapsed && _settings.EnableDynamicIslandMode)
+        if (isCollapsed)
         {
-            double h = NotchBorder?.ActualHeight > 0
-                ? NotchBorder.ActualHeight
-                : GetCollapsedHeight();
+            double h = GetCollapsedHeight();
             if (h > 0) top = Math.Max(0, (h - PrivacyDotSize) / 2.0);
         }
+
+        SyncCompactLyricMarginForPrivacyDot();
 
         var current = PrivacyIndicatorPanel.Margin;
         var target = new Thickness(0, top, right, 0);

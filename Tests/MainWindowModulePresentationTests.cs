@@ -37,7 +37,20 @@ public sealed class MainWindowModulePresentationTests
         }
         Set(window, "_isMusicCompactMode", true);
         Invoke(window, "UpdatePrivacyDotPosition", true);
-        await WpfFrameWaiter.UntilAsync(() => Math.Abs(window.PrivacyIndicatorPanel.Margin.Right - 34) < 1e-6, "privacy dot follows compact music", ct);
+        double expectedNoPet = MainWindow.GetPrivacyDotRightMargin(true, island, false, false);
+        await WpfFrameWaiter.UntilAsync(() => Math.Abs(window.PrivacyIndicatorPanel.Margin.Right - expectedNoPet) < 1e-6, "privacy dot follows compact music", ct);
+        Set(window, "_compactPetVisible", true);
+        Set(window, "_compactPausedPetVisible", false);
+        Invoke(window, "UpdatePrivacyDotPosition", true);
+        double expectedWithPet = MainWindow.GetPrivacyDotRightMargin(true, island, true, false);
+        await WpfFrameWaiter.UntilAsync(() => Math.Abs(window.PrivacyIndicatorPanel.Margin.Right - expectedWithPet) < 1e-6, "privacy dot clears compact music visualizer and pet", ct);
+        Assert.True(expectedWithPet > expectedNoPet);
+        Set(window, "_compactPausedPetVisible", true);
+        Invoke(window, "UpdatePrivacyDotPosition", true);
+        double expectedPausedPet = MainWindow.GetPrivacyDotRightMargin(true, island, true, true);
+        await WpfFrameWaiter.UntilAsync(() => Math.Abs(window.PrivacyIndicatorPanel.Margin.Right - expectedPausedPet) < 1e-6, "privacy dot clears paused compact pet", ct);
+        Set(window, "_compactPetVisible", false);
+        Set(window, "_compactPausedPetVisible", false);
         Set(window, "_isVolumeIndicatorActive", true);
         Invoke(window, "SyncPrivacyDotVisibilityForCurrentView");
         Assert.Equal(Visibility.Collapsed, window.PrivacyIndicatorPanel.Visibility);
