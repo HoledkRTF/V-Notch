@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "हल्का अनुवाद रनटाइम मौजूद नहीं है या लोड नहीं हो सका। V-Notch का नवीनतम संस्करण फिर से इंस्टॉल करें।",
   "translation.liteHint": "100 भाषाएँ · CPU · अनुवाद चालू रहने पर मॉडल तैयार रहता है। छोटे पाठ के लिए; गुणवत्ता भाषा के अनुसार बदलती है।",
   "spotlight.partial": "फ़ाइल खोज अधूरी है",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "निष्क्रिय पिल में पिक्सेल पालतू दिखाएँ",
   "settings.showPixelPet.hint": "निष्क्रिय पिल में एक छोटा स्थानीय पिक्सेल पालतू दिखाता है। यह संगीत, बैटरी और टाइमर पर प्रतिक्रिया करता है।",
   "settings.showPixelPet.keywords": "पिक्सेल पालतू निष्क्रिय पिल प्यारा बिल्ली एनिमेशन शुभंकर",
+  "settings.pixelPetSpecies": "पालतू",
+  "settings.pixelPetSpecies.hint": "चुनें कि नॉच में कौन सा पालतू बैठेगा।",
+  "settings.pixelPetSpecies.keywords": "पालतू जानवर चुनें प्रजाति ड्रैगन लोमड़ी खरगोश उल्लू बिल्ली",
+  "settings.pixelPetSpecies.bunny": "खरगोश",
+  "settings.pixelPetSpecies.cat": "बिल्ली",
+  "settings.pixelPetSpecies.dragon": "ड्रैगन",
+  "settings.pixelPetSpecies.fox": "लोमड़ी",
+  "settings.pixelPetSpecies.owl": "उल्लू",
   "settings.idleAutoHideDelay": "छिपने की देरी",
   "settings.idleAutoHideDelay.hint": "निष्क्रिय नॉच के छिपने से पहले इंतज़ार करने का समय।",
   "settings.idleAutoHideDelay.keywords": "खाली देरी समय सेकंड इंतज़ार छिपाएँ निष्क्रिय idle delay timeout",

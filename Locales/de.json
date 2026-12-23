@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Die schlanke Übersetzungslaufzeit fehlt oder konnte nicht geladen werden. Installiere die neueste V-Notch-Version erneut.",
   "translation.liteHint": "100 Sprachen · CPU · Bleibt bei aktivierter Übersetzung bereit. Für kurze Texte; Qualität variiert je nach Sprache.",
   "spotlight.partial": "Die Dateisuche ist unvollständig",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Pixel-Haustier in der Leerlauf-Pille anzeigen",
   "settings.showPixelPet.hint": "Zeigt ein kleines lokales Pixel-Haustier in der Leerlauf-Pille. Es reagiert auf Musik, Akku und Timer.",
   "settings.showPixelPet.keywords": "pixel haustier leerlauf pille süß katze animation maskottchen",
+  "settings.pixelPetSpecies": "Haustier",
+  "settings.pixelPetSpecies.hint": "Wähle, welches Haustier in der Pille sitzt.",
+  "settings.pixelPetSpecies.keywords": "haustier tier wählen art drache fuchs hase eule katze",
+  "settings.pixelPetSpecies.bunny": "Hase",
+  "settings.pixelPetSpecies.cat": "Katze",
+  "settings.pixelPetSpecies.dragon": "Drache",
+  "settings.pixelPetSpecies.fox": "Fuchs",
+  "settings.pixelPetSpecies.owl": "Eule",
   "settings.idleAutoHideDelay": "Inaktivitäts-Verzögerung",
   "settings.idleAutoHideDelay.hint": "Wartezeit, bevor die inaktive Notch ausgeblendet wird.",
   "settings.idleAutoHideDelay.keywords": "zeit inaktiv dauer sekunden warten ablauf",

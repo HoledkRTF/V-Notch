@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Runtime terjemahan ringan tidak ada atau gagal dimuat. Instal ulang versi V-Notch terbaru.",
   "translation.liteHint": "100 bahasa · CPU · Tetap siap saat terjemahan aktif. Untuk teks pendek; kualitas berbeda menurut bahasa.",
   "spotlight.partial": "Pencarian file belum lengkap",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Tampilkan hewan piksel di pil diam",
   "settings.showPixelPet.hint": "Menampilkan hewan piksel lokal kecil di pil diam. Ia bereaksi terhadap musik, baterai, dan pengatur waktu.",
   "settings.showPixelPet.keywords": "piksel hewan pil diam lucu kucing animasi maskot",
+  "settings.pixelPetSpecies": "Hewan",
+  "settings.pixelPetSpecies.hint": "Pilih hewan mana yang duduk di pil.",
+  "settings.pixelPetSpecies.keywords": "hewan peliharaan pilih jenis naga rubah kelinci burung hantu kucing",
+  "settings.pixelPetSpecies.bunny": "Kelinci",
+  "settings.pixelPetSpecies.cat": "Kucing",
+  "settings.pixelPetSpecies.dragon": "Naga",
+  "settings.pixelPetSpecies.fox": "Rubah",
+  "settings.pixelPetSpecies.owl": "Burung hantu",
   "settings.idleAutoHideDelay": "Jeda waktu tidak aktif",
   "settings.idleAutoHideDelay.hint": "Berapa lama menunggu dalam hitungan detik sebelum menyembunyikan notch yang tidak aktif.",
   "settings.idleAutoHideDelay.keywords": "jeda batas waktu durasi detik waktu tunggu sebelum sembunyi interval",

@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "O runtime de tradução leve está ausente ou não pôde ser carregado. Reinstale a versão mais recente do V-Notch.",
   "translation.liteHint": "100 idiomas · CPU · Permanece pronto enquanto a tradução está ativada. Para textos curtos; a qualidade varia conforme o idioma.",
   "spotlight.partial": "A pesquisa de arquivos está incompleta",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Mostrar mascote pixel na pílula inativa",
   "settings.showPixelPet.hint": "Mostra uma pequena mascote pixel local na pílula inativa. Ela reage à música, à bateria e ao temporizador.",
   "settings.showPixelPet.keywords": "mascote pixel inativo pílula fofo gato animação sprite",
+  "settings.pixelPetSpecies": "Animal de estimação",
+  "settings.pixelPetSpecies.hint": "Escolha qual animal de estimação fica na pílula.",
+  "settings.pixelPetSpecies.keywords": "animal estimação escolher espécie dragão raposa coelho coruja gato",
+  "settings.pixelPetSpecies.bunny": "Coelho",
+  "settings.pixelPetSpecies.cat": "Gato",
+  "settings.pixelPetSpecies.dragon": "Dragão",
+  "settings.pixelPetSpecies.fox": "Raposa",
+  "settings.pixelPetSpecies.owl": "Coruja",
   "settings.idleAutoHideDelay": "Tempo de espera para ocultar",
   "settings.idleAutoHideDelay.hint": "Quantos segundos aguardar sem uso antes de recolher o notch.",
   "settings.idleAutoHideDelay.keywords": "tempo espera segundos atraso inatividade intervalo",

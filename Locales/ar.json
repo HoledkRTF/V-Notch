@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "بيئة تشغيل الترجمة الخفيفة مفقودة أو تعذّر تحميلها. أعد تثبيت أحدث إصدار من V-Notch.",
   "translation.liteHint": "100 لغة · المعالج · يبقى النموذج جاهزًا أثناء تفعيل الترجمة. للنصوص القصيرة؛ تختلف الجودة حسب اللغة.",
   "spotlight.partial": "البحث عن الملفات غير مكتمل",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "إظهار حيوان البكسل في كبسولة الخمول",
   "settings.showPixelPet.hint": "يعرض حيوان بكسل محلياً صغيراً في كبسولة الخمول. يتفاعل مع الموسيقى والبطارية والمؤقت.",
   "settings.showPixelPet.keywords": "بكسل حيوان خمول كبسولة لطيف قطة رسوم متحركة تميمة",
+  "settings.pixelPetSpecies": "حيوان أليف",
+  "settings.pixelPetSpecies.hint": "اختر الحيوان الأليف الذي يجلس في الكبسولة.",
+  "settings.pixelPetSpecies.keywords": "حيوان أليف اختيار نوع تنين ثعلب أرنب بومة قطة",
+  "settings.pixelPetSpecies.bunny": "أرنب",
+  "settings.pixelPetSpecies.cat": "قطة",
+  "settings.pixelPetSpecies.dragon": "تنين",
+  "settings.pixelPetSpecies.fox": "ثعلب",
+  "settings.pixelPetSpecies.owl": "بومة",
   "settings.idleAutoHideDelay": "مهلة الخمول",
   "settings.idleAutoHideDelay.hint": "المدة الزمنية قبل إخفاء النتوء عند توقف النشاط.",
   "settings.idleAutoHideDelay.keywords": "مهلة تأخير مدة ثواني وقت الانتظار قبل الإخفاء فاصل",

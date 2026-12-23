@@ -321,6 +321,7 @@ public partial class SettingsWindow : Window
         HideOnWindowedFullscreenCheck.IsChecked = _settings.HideOnWindowedFullscreen;
         IdleAutoHideCheck.IsChecked = _settings.EnableIdleAutoHide;
         ShowPixelPetCheck.IsChecked = _settings.ShowPixelPet;
+        PopulatePixelPetSpeciesCombo();
         IdleAutoHideDelaySlider.Value = Math.Max(IdleAutoHideDelaySlider.Minimum, _settings.IdleAutoHideDelay / 1000.0);
         IdleAutoHideDelaySlider.IsEnabled = _settings.EnableIdleAutoHide;
         IdleAutoHideDelaySlider.Opacity = _settings.EnableIdleAutoHide ? 1.0 : 0.4;
@@ -606,6 +607,10 @@ public partial class SettingsWindow : Window
         ShowPixelPetCheck.Content = Loc.Get("settings.showPixelPet");
         ShowPixelPetHint.Text = Loc.Get("settings.showPixelPet.hint");
         ShowPixelPetKeywords.Text = Loc.Get("settings.showPixelPet.keywords");
+        PixelPetSpeciesLabel.Text = Loc.Get("settings.pixelPetSpecies");
+        PixelPetSpeciesHint.Text = Loc.Get("settings.pixelPetSpecies.hint");
+        PixelPetSpeciesKeywords.Text = Loc.Get("settings.pixelPetSpecies.keywords");
+        PopulatePixelPetSpeciesCombo();
         IdleAutoHideDelaySlider.Label = Loc.Get("settings.idleAutoHideDelay");
         IdleAutoHideDelaySlider.Description = Loc.Get("settings.idleAutoHideDelay.hint");
         IdleAutoHideDelayKeywords.Text = Loc.Get("settings.idleAutoHideDelay.keywords");

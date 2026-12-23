@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Falta el motor de traducción ligero o no se pudo cargar. Reinstala la versión más reciente de V-Notch.",
   "translation.liteHint": "100 idiomas · CPU · Permanece listo mientras la traducción está activada. Para textos cortos; la calidad depende del idioma.",
   "spotlight.partial": "La búsqueda de archivos está incompleta",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Mostrar mascota pixel en la píldora de reposo",
   "settings.showPixelPet.hint": "Muestra una pequeña mascota pixel local en la píldora de reposo. Reacciona a la música, la batería y el temporizador.",
   "settings.showPixelPet.keywords": "mascota pixel reposo píldora lindo gato animación sprite",
+  "settings.pixelPetSpecies": "Mascota",
+  "settings.pixelPetSpecies.hint": "Elige qué mascota se sienta en la píldora.",
+  "settings.pixelPetSpecies.keywords": "mascota animal elegir especie dragón zorro conejo búho gato",
+  "settings.pixelPetSpecies.bunny": "Conejo",
+  "settings.pixelPetSpecies.cat": "Gato",
+  "settings.pixelPetSpecies.dragon": "Dragón",
+  "settings.pixelPetSpecies.fox": "Zorro",
+  "settings.pixelPetSpecies.owl": "Búho",
   "settings.idleAutoHideDelay": "Retraso de inactividad",
   "settings.idleAutoHideDelay.hint": "Tiempo de espera antes de ocultar el notch inactivo.",
   "settings.idleAutoHideDelay.keywords": "tiempo retraso inactivo duracion segundos espera",

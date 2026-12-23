@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Brakuje lekkiego środowiska tłumaczenia lub nie można go załadować. Zainstaluj ponownie najnowszą wersję V-Notch.",
   "translation.liteHint": "100 języków · CPU · Model pozostaje gotowy, gdy tłumaczenie jest włączone. Do krótkich tekstów; jakość zależy od języka.",
   "spotlight.partial": "Wyszukiwanie plików jest niepełne",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Pokazuj zwierzaka pikselowego w pigułce bezczynności",
   "settings.showPixelPet.hint": "Pokazuje małego lokalnego zwierzaka pikselowego w pigułce bezczynności. Reaguje na muzykę, baterię i minutnik.",
   "settings.showPixelPet.keywords": "pixel zwierzak bezczynność pigułka uroczy kot animacja maskotka",
+  "settings.pixelPetSpecies": "Zwierzak",
+  "settings.pixelPetSpecies.hint": "Wybierz, który zwierzak siedzi w pigułce.",
+  "settings.pixelPetSpecies.keywords": "zwierzak zwierzę wybór gatunek smok lis królik sowa kot",
+  "settings.pixelPetSpecies.bunny": "Królik",
+  "settings.pixelPetSpecies.cat": "Kot",
+  "settings.pixelPetSpecies.dragon": "Smok",
+  "settings.pixelPetSpecies.fox": "Lis",
+  "settings.pixelPetSpecies.owl": "Sowa",
   "settings.idleAutoHideDelay": "Czas do ukrycia",
   "settings.idleAutoHideDelay.hint": "Liczba sekund bezczynności przed automatycznym schowaniem notcha.",
   "settings.idleAutoHideDelay.keywords": "opóźnienie czas oczekiwania sekundy bezczynność interwał",

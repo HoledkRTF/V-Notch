@@ -49,12 +49,91 @@ public sealed class PixelPetTests
     {
         var settings = new NotchSettings();
         Assert.True(settings.ShowPixelPet);
+        Assert.Equal("cat", settings.PixelPetSpecies);
         var disabled = settings.Clone();
         disabled.ShowPixelPet = false;
+        disabled.PixelPetSpecies = "dragon";
         Assert.False(disabled.ShowPixelPet);
         var restored = JsonSerializer.Deserialize<NotchSettings>(JsonSerializer.Serialize(disabled));
         Assert.NotNull(restored);
         Assert.False(restored.ShowPixelPet);
+        Assert.Equal("dragon", restored.PixelPetSpecies);
+    }
+
+    [Theory]
+    [InlineData(null, PixelPetSpecies.Cat, "cat")]
+    [InlineData("", PixelPetSpecies.Cat, "cat")]
+    [InlineData("dragon", PixelPetSpecies.Dragon, "dragon")]
+    [InlineData(" Dragon ", PixelPetSpecies.Dragon, "dragon")]
+    [InlineData("FOX", PixelPetSpecies.Fox, "fox")]
+    [InlineData("bunny", PixelPetSpecies.Bunny, "bunny")]
+    [InlineData("owl", PixelPetSpecies.Owl, "owl")]
+    [InlineData("penguin", PixelPetSpecies.Cat, "cat")]
+    public void SpeciesParsingMapsKnownNamesAndFallsBackToCat(string? raw, PixelPetSpecies expected, string expectedKey)
+    {
+        Assert.Equal(expected, PixelPetRules.ParseSpecies(raw));
+        Assert.Equal(expectedKey, PixelPetRules.NormalizeSpecies(raw));
+    }
+
+    [Fact]
+    public void EverySpeciesHasAValidUniqueFixtureAndAlignedFace()
+    {
+        Assert.Equal(5, PixelPetArt.All.Count);
+        var seen = new HashSet<string>();
+        foreach (var design in PixelPetArt.All)
+        {
+            Assert.Equal(PixelPetRules.GridSize, design.Rows.Length);
+            Assert.All(design.Rows, row => Assert.Equal(PixelPetRules.GridSize, row.Length));
+            Assert.All(design.Rows, row => Assert.All(row, c => Assert.Contains(c, ".#bsyp")));
+            Assert.True(seen.Add(string.Join("\n", design.Rows)), $"{design.Species} sprite is duplicated");
+            var face = design.Face;
+            Assert.True(design.Rows[face.EyeTopY][face.EyeLeftX] is 'b' or 's' or 'y', $"{design.Species} left eye is off the body");
+            Assert.True(design.Rows[face.EyeTopY][face.EyeRightX] is 'b' or 's' or 'y', $"{design.Species} right eye is off the body");
+            Assert.True(design.Rows[face.MouthY][face.MouthX] is 'b' or 's' or 'y', $"{design.Species} mouth is off the body");
+            Assert.True(design.Rows[face.MouthY][face.MouthX + 1] is 'b' or 's' or 'y', $"{design.Species} mouth is off the body");
+            Assert.All(face.CheekColumns, x => Assert.InRange(x, 0, PixelPetRules.GridSize - 1));
+            Assert.NotEqual(design.BodyColor, design.ShadeColor);
+        }
+        Assert.True(PixelPetArt.Get(PixelPetSpecies.Dragon).Species == PixelPetSpecies.Dragon);
+        Assert.Equal(PixelPetSpecies.Cat, PixelPetArt.Get((PixelPetSpecies)99).Species);
+    }
+
+    [Theory]
+    [InlineData(PixelPetSpecies.Cat, PixelPetActivity.Butterfly)]
+    [InlineData(PixelPetSpecies.Dragon, PixelPetActivity.Flame)]
+    [InlineData(PixelPetSpecies.Fox, PixelPetActivity.Hop)]
+    [InlineData(PixelPetSpecies.Bunny, PixelPetActivity.Hop)]
+    [InlineData(PixelPetSpecies.Owl, PixelPetActivity.Hoot)]
+    public void EachSpeciesPicksItsPrimaryActivityAtTheStartOfACycle(PixelPetSpecies species, PixelPetActivity expected)
+    {
+        Assert.Equal(expected, PixelPetRules.SelectActivity(species, PixelPetMood.Idle, 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.None, PixelPetRules.SelectActivity(species, PixelPetMood.Idle, PixelPetRules.ActivitySeconds + 0.1, reduceMotion: false));
+    }
+
+    [Fact]
+    public void ActivitiesStopForReduceMotionSleepAndNapAndAlternateEachCycle()
+    {
+        Assert.Equal(PixelPetActivity.None, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Idle, 0.2, reduceMotion: true));
+        Assert.Equal(PixelPetActivity.None, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Nap, 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.None, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Sleepy, 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.None, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Idle, double.NaN, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.Hop, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Playing, PixelPetRules.ActivityCycleSeconds + 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.Flame, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Playing, PixelPetRules.ActivityCycleSeconds * 2 + 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.Hop, PixelPetRules.SelectActivity(PixelPetSpecies.Cat, PixelPetMood.Playing, PixelPetRules.ActivityCycleSeconds + 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.Butterfly, PixelPetRules.SelectActivity(PixelPetSpecies.Fox, PixelPetMood.Playing, PixelPetRules.ActivityCycleSeconds + 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.Butterfly, PixelPetRules.SelectActivity(PixelPetSpecies.Bunny, PixelPetMood.Playing, PixelPetRules.ActivityCycleSeconds + 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.Hop, PixelPetRules.SelectActivity(PixelPetSpecies.Owl, PixelPetMood.Playing, PixelPetRules.ActivityCycleSeconds + 0.2, reduceMotion: false));
+    }
+
+    [Fact]
+    public void HopRisesInsideTheWindowAndRestsAtTheEdges()
+    {
+        double duration = PixelPetRules.TrickSeconds;
+        Assert.Equal(0, PixelPetRules.GetHopPixels(0, duration));
+        Assert.Equal(0, PixelPetRules.GetHopPixels(duration, duration));
+        Assert.Equal(0, PixelPetRules.GetHopPixels(0.1, 0));
+        Assert.True(PixelPetRules.GetHopPixels(duration / 4, duration) <= -2);
+        Assert.InRange(PixelPetRules.GetHopPixels(duration / 2, duration), -2, 0);
     }
 
     [Fact]

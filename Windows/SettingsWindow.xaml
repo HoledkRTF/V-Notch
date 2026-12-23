@@ -2251,6 +2251,13 @@
                                                            Style="{StaticResource SettingHintText}"
                                                            Margin="0,4,0,0" TextWrapping="Wrap"/>
                                                 <TextBlock x:Name="ShowPixelPetKeywords" Visibility="Collapsed"/>
+                                                <TextBlock x:Name="PixelPetSpeciesLabel" Text="Pet" Style="{StaticResource SettingTitleText}" Margin="0,8,0,0"/>
+                                                <ComboBox x:Name="PixelPetSpeciesCombo" Margin="0,6,0,0"
+                                                          SelectionChanged="PixelPetSpeciesCombo_SelectionChanged"/>
+                                                <TextBlock x:Name="PixelPetSpeciesHint" Text="Choose which pet sits in the notch."
+                                                           Style="{StaticResource SettingHintText}"
+                                                           Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="PixelPetSpeciesKeywords" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
 

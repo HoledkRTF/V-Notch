@@ -301,7 +301,8 @@ public partial class MainWindow
             ApplyIdleAutoHideSettings();
         }
 
-        if (oldSettings == null || oldSettings.ShowPixelPet != _settings.ShowPixelPet)
+        if (oldSettings == null || oldSettings.ShowPixelPet != _settings.ShowPixelPet
+            || !string.Equals(oldSettings.PixelPetSpecies, _settings.PixelPetSpecies, StringComparison.Ordinal))
         {
             ApplyPixelPetSettings();
         }

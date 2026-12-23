@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "De lichte vertaalruntime ontbreekt of kan niet worden geladen. Installeer de nieuwste V-Notch-versie opnieuw.",
   "translation.liteHint": "100 talen · CPU · Blijft gereed zolang vertalen is ingeschakeld. Voor korte teksten; kwaliteit verschilt per taal.",
   "spotlight.partial": "Zoeken naar bestanden is onvolledig",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Pixelhuisdier tonen in de inactieve pil",
   "settings.showPixelPet.hint": "Toont een klein lokaal pixelhuisdier in de inactieve pil. Het reageert op muziek, batterij en timer.",
   "settings.showPixelPet.keywords": "pixel huisdier inactief pil schattig kat animatie mascotte",
+  "settings.pixelPetSpecies": "Huisdier",
+  "settings.pixelPetSpecies.hint": "Kies welk huisdier in de pil zit.",
+  "settings.pixelPetSpecies.keywords": "huisdier dier kiezen soort draak vos konijn uil kat",
+  "settings.pixelPetSpecies.bunny": "Konijn",
+  "settings.pixelPetSpecies.cat": "Kat",
+  "settings.pixelPetSpecies.dragon": "Draak",
+  "settings.pixelPetSpecies.fox": "Vos",
+  "settings.pixelPetSpecies.owl": "Uil",
   "settings.idleAutoHideDelay": "Wachttijd tot verbergen",
   "settings.idleAutoHideDelay.hint": "Aantal seconden zonder activiteit voordat de notch wordt verborgen.",
   "settings.idleAutoHideDelay.keywords": "vertraging wachttijd seconden inactiviteit interval",

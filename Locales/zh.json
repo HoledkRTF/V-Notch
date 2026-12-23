@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "轻量翻译运行库缺失或无法加载。请重新安装最新版 V-Notch。",
   "translation.liteHint": "100 种语言 · CPU · 开启翻译时保持模型就绪。适合短文本；质量因语言而异。",
   "spotlight.partial": "文件搜索不完整",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "在空闲胶囊中显示像素宠物",
   "settings.showPixelPet.hint": "在空闲胶囊中显示一个本地的小像素宠物。它会随音乐、电量和计时器做出反应。",
   "settings.showPixelPet.keywords": "像素 宠物 空闲 可爱 猫 动画 吉祥物",
+  "settings.pixelPetSpecies": "宠物",
+  "settings.pixelPetSpecies.hint": "选择待在灵动岛里的宠物。",
+  "settings.pixelPetSpecies.keywords": "宠物 动物 选择 种类 龙 狐狸 兔子 猫头鹰 猫 伙伴",
+  "settings.pixelPetSpecies.bunny": "兔子",
+  "settings.pixelPetSpecies.cat": "猫",
+  "settings.pixelPetSpecies.dragon": "龙",
+  "settings.pixelPetSpecies.fox": "狐狸",
+  "settings.pixelPetSpecies.owl": "猫头鹰",
   "settings.idleAutoHideDelay": "隐藏等待时长",
   "settings.idleAutoHideDelay.hint": "无任何活动时等待多久自动隐藏刘海。",
   "settings.idleAutoHideDelay.keywords": "空闲 延迟 超时 等待时间 秒数 隐藏间隔",

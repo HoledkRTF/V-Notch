@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "경량 번역 런타임이 없거나 로드할 수 없습니다. 최신 V-Notch를 다시 설치하세요.",
   "translation.liteHint": "100개 언어 · CPU · 번역이 켜져 있으면 모델을 준비 상태로 유지합니다. 짧은 글에 적합하며 품질은 언어마다 다릅니다.",
   "spotlight.partial": "파일 검색이 완료되지 않았습니다",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "유휴 알약에 픽셀 펫 표시",
   "settings.showPixelPet.hint": "유휴 알약에 작은 로컬 픽셀 펫을 표시합니다. 음악, 배터리, 타이머에 반응합니다.",
   "settings.showPixelPet.keywords": "픽셀 펫 유휴 귀여운 고양이 애니메이션 마스코트",
+  "settings.pixelPetSpecies": "펫",
+  "settings.pixelPetSpecies.hint": "노치에 앉을 펫을 선택하세요.",
+  "settings.pixelPetSpecies.keywords": "펫 동물 선택 종류 드래곤 여우 토끼 올빼미 고양이",
+  "settings.pixelPetSpecies.bunny": "토끼",
+  "settings.pixelPetSpecies.cat": "고양이",
+  "settings.pixelPetSpecies.dragon": "드래곤",
+  "settings.pixelPetSpecies.fox": "여우",
+  "settings.pixelPetSpecies.owl": "올빼미",
   "settings.idleAutoHideDelay": "숨김 대기 시간",
   "settings.idleAutoHideDelay.hint": "작업이 멈춘 후 노치를 숨기기까지 기다릴 시간(초)입니다.",
   "settings.idleAutoHideDelay.keywords": "대기 지연 타임아웃 초 간격 숨기기 전 대기시간",

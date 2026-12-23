@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Le moteur de traduction léger est absent ou ne peut pas être chargé. Réinstallez la dernière version de V-Notch.",
   "translation.liteHint": "100 langues · CPU · Reste prêt lorsque la traduction est activée. Pour les textes courts ; la qualité varie selon la langue.",
   "spotlight.partial": "La recherche de fichiers est incomplète",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Afficher l'animal pixel dans la pilule inactive",
   "settings.showPixelPet.hint": "Affiche un petit animal pixel local dans la pilule inactive. Il réagit à la musique, à la batterie et au minuteur.",
   "settings.showPixelPet.keywords": "animal pixel inactif pilule mignon chat animation mascotte",
+  "settings.pixelPetSpecies": "Animal",
+  "settings.pixelPetSpecies.hint": "Choisissez l'animal qui s'affiche dans la pilule.",
+  "settings.pixelPetSpecies.keywords": "animal mascotte choisir espèce dragon renard lapin hibou chat",
+  "settings.pixelPetSpecies.bunny": "Lapin",
+  "settings.pixelPetSpecies.cat": "Chat",
+  "settings.pixelPetSpecies.dragon": "Dragon",
+  "settings.pixelPetSpecies.fox": "Renard",
+  "settings.pixelPetSpecies.owl": "Hibou",
   "settings.idleAutoHideDelay": "Délai d'inactivité",
   "settings.idleAutoHideDelay.hint": "Délai d'inactivité avant de masquer le notch.",
   "settings.idleAutoHideDelay.keywords": "temps délai inactif durée secondes attente",

@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "軽量翻訳ランタイムが見つからないか、読み込めません。最新のV-Notchを再インストールしてください。",
   "translation.liteHint": "100言語 · CPU · 翻訳が有効な間はモデルを準備状態に保ちます。短い文章向け。品質は言語によって異なります。",
   "spotlight.partial": "ファイル検索が完了していません",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "アイドルピルにピクセルペットを表示",
   "settings.showPixelPet.hint": "アイドル状態のピルに小さなローカルピクセルペットを表示します。音楽、バッテリー、タイマーに反応します。",
   "settings.showPixelPet.keywords": "ピクセル ペット アイドル かわいい 猫 アニメーション マスコット",
+  "settings.pixelPetSpecies": "ペット",
+  "settings.pixelPetSpecies.hint": "ノッチに表示するペットを選びます。",
+  "settings.pixelPetSpecies.keywords": "ペット 動物 選択 種類 ドラゴン キツネ うさぎ フクロウ 猫",
+  "settings.pixelPetSpecies.bunny": "うさぎ",
+  "settings.pixelPetSpecies.cat": "猫",
+  "settings.pixelPetSpecies.dragon": "ドラゴン",
+  "settings.pixelPetSpecies.fox": "キツネ",
+  "settings.pixelPetSpecies.owl": "フクロウ",
   "settings.idleAutoHideDelay": "非表示までの遅延時間",
   "settings.idleAutoHideDelay.hint": "ノッチが非表示になるまでの待機時間を設定します。",
   "settings.idleAutoHideDelay.keywords": "アイドル 遅延 タイムアウト 時間 秒 待機 間隔",

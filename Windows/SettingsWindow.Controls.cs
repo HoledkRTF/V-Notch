@@ -1052,6 +1052,52 @@ public partial class SettingsWindow
         if (!_isLoadingSettings) PushLivePreview();
     }
 
+    private void PixelPetSpeciesCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isLoadingSettings) PushLivePreview();
+    }
+
+    private void PopulatePixelPetSpeciesCombo()
+    {
+        bool previous = _isLoadingSettings;
+        _isLoadingSettings = true;
+        try
+        {
+            string selected = PixelPetSpeciesCombo.SelectedItem is ComboBoxItem selectedItem && selectedItem.Tag is string selectedKey
+                ? PixelPetRules.NormalizeSpecies(selectedKey)
+                : PixelPetRules.NormalizeSpecies(_settings.PixelPetSpecies);
+            PixelPetSpeciesCombo.Items.Clear();
+            foreach (PixelPetSpecies species in Enum.GetValues(typeof(PixelPetSpecies)))
+            {
+                string key = PixelPetRules.GetSpeciesKey(species);
+                PixelPetSpeciesCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = Loc.Get("settings.pixelPetSpecies." + key),
+                    Tag = key
+                });
+            }
+            SelectPixelPetSpecies(selected);
+        }
+        finally
+        {
+            _isLoadingSettings = previous;
+        }
+    }
+
+    private void SelectPixelPetSpecies(string? value)
+    {
+        string key = PixelPetRules.NormalizeSpecies(value);
+        foreach (var item in PixelPetSpeciesCombo.Items.OfType<ComboBoxItem>())
+        {
+            if ((item.Tag as string) == key)
+            {
+                PixelPetSpeciesCombo.SelectedItem = item;
+                return;
+            }
+        }
+        if (PixelPetSpeciesCombo.Items.Count > 0) PixelPetSpeciesCombo.SelectedIndex = 0;
+    }
+
     private void SystemNotifyCheck_Changed(object sender, RoutedEventArgs e)
     {
         bool sysEnabled = SystemNotifyCheck.IsChecked ?? true;

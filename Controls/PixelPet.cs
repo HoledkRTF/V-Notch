@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
@@ -12,36 +13,24 @@ public sealed class PixelPet : FrameworkElement
 {
     public static readonly DependencyProperty MoodProperty =
         DependencyProperty.Register(nameof(Mood), typeof(PixelPetMood), typeof(PixelPet),
-            new FrameworkPropertyMetadata(PixelPetMood.Idle, FrameworkPropertyMetadataOptions.AffectsRender, OnMoodChanged));
+            new FrameworkPropertyMetadata(PixelPetMood.Idle, FrameworkPropertyMetadataOptions.AffectsRender, OnVisualPropertyChanged));
 
-    private static readonly string[] Sprite =
-    [
-        "................",
-        "...#........#...",
-        "..#b#......#b#..",
-        "..#pb#....#bp#..",
-        ".#bbbb#..#bbbb#.",
-        ".#bbbbbbbbbbbb#.",
-        "#bbbbbbbbbbbbbb#",
-        "#bbbbbbbbbbbbbb#",
-        "#bbbbbbbbbbbbbb#",
-        "#bbsbbbbbbbbssb#",
-        ".#bbbbbbbbbbbb#.",
-        "..#bbbbbbbbbb#..",
-        "..#bb#....#bb#..",
-        "...#s#....#s#...",
-        "................",
-        "................"
-    ];
+    public static readonly DependencyProperty SpeciesProperty =
+        DependencyProperty.Register(nameof(Species), typeof(PixelPetSpecies), typeof(PixelPet),
+            new FrameworkPropertyMetadata(PixelPetSpecies.Cat, FrameworkPropertyMetadataOptions.AffectsRender, OnVisualPropertyChanged));
+
+    private sealed record SpeciesBrushes(Brush Body, Brush Shade, Brush Accent);
 
     private static readonly Brush OutlineBrush = FrozenBrush(0x3A, 0x25, 0x28);
-    private static readonly Brush BodyBrush = FrozenBrush(0xFF, 0xD6, 0xA5);
-    private static readonly Brush ShadeBrush = FrozenBrush(0xE8, 0xA3, 0x70);
     private static readonly Brush PinkBrush = FrozenBrush(0xFF, 0x8F, 0xA8);
     private static readonly Brush EyeBrush = FrozenBrush(0x2B, 0x1C, 0x1F);
     private static readonly Brush HeartBrush = FrozenBrush(0xFF, 0x5D, 0x7A);
     private static readonly Brush SparkleBrush = FrozenBrush(0xFF, 0xE5, 0x78);
     private static readonly Brush ZBrush = FrozenBrush(0xBD, 0xE6, 0xFF);
+    private static readonly Brush FlameOuterBrush = FrozenBrush(0xFF, 0x8A, 0x3D);
+    private static readonly Brush FlameInnerBrush = FrozenBrush(0xFF, 0xE0, 0x66);
+
+    private static readonly IReadOnlyDictionary<PixelPetSpecies, SpeciesBrushes> Palettes = BuildPalettes();
 
     private readonly UiScheduledTimer _timer;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -49,6 +38,7 @@ public sealed class PixelPet : FrameworkElement
     private bool _hasWaved;
     private double _waveUntil;
     private double _petUntil;
+    private double _trickUntil;
     private double _timerDoneUntil;
     private bool _disposed;
 
@@ -69,6 +59,12 @@ public sealed class PixelPet : FrameworkElement
     {
         get => (PixelPetMood)GetValue(MoodProperty);
         set => SetValue(MoodProperty, value);
+    }
+
+    public PixelPetSpecies Species
+    {
+        get => (PixelPetSpecies)GetValue(SpeciesProperty);
+        set => SetValue(SpeciesProperty, value);
     }
 
     internal bool IsAnimationRunning => _timer.IsEnabled;
@@ -105,7 +101,21 @@ public sealed class PixelPet : FrameworkElement
         return brush;
     }
 
-    private static void OnMoodChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    private static Brush FrozenBrush(uint rgb) =>
+        FrozenBrush((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
+    private static IReadOnlyDictionary<PixelPetSpecies, SpeciesBrushes> BuildPalettes()
+    {
+        var map = new Dictionary<PixelPetSpecies, SpeciesBrushes>();
+        foreach (var design in PixelPetArt.All)
+            map[design.Species] = new SpeciesBrushes(
+                FrozenBrush(design.BodyColor),
+                FrozenBrush(design.ShadeColor),
+                FrozenBrush(design.AccentColor));
+        return map;
+    }
+
+    private static void OnVisualPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is PixelPet pet)
         {
@@ -196,7 +206,8 @@ public sealed class PixelPet : FrameworkElement
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        ReactToPet();
+        if (e.ClickCount >= 2) TriggerTrick();
+        else ReactToPet();
         // Stay passive: let the normal notch click behavior continue.
         base.OnMouseLeftButtonDown(e);
     }
@@ -205,6 +216,14 @@ public sealed class PixelPet : FrameworkElement
     {
         if (_disposed || AnimationConfig.ReduceMotion) return;
         _petUntil = Now + PixelPetRules.PetReactionSeconds;
+        UpdateRenderingState();
+        InvalidateVisual();
+    }
+
+    private void TriggerTrick()
+    {
+        if (_disposed || AnimationConfig.ReduceMotion) return;
+        _trickUntil = Now + PixelPetRules.TrickSeconds;
         UpdateRenderingState();
         InvalidateVisual();
     }
@@ -225,92 +244,51 @@ public sealed class PixelPet : FrameworkElement
         bool reduce = PixelPetRules.UsesStaticFrame(AnimationConfig.ReduceMotion);
         bool timerDone = !reduce && now < _timerDoneUntil;
         bool petting = !reduce && now < _petUntil;
+        bool trick = !reduce && now < _trickUntil;
         bool waving = !reduce && now < _waveUntil;
-        PixelPetMood mood = timerDone || petting ? PixelPetMood.Happy : Mood;
+        PixelPetMood mood = timerDone || petting || trick ? PixelPetMood.Happy : Mood;
+        var design = PixelPetArt.Get(Species);
+        var brushes = Palettes.TryGetValue(Species, out var palette) ? palette : Palettes[PixelPetSpecies.Cat];
+        PixelPetActivity activity = petting || trick || timerDone
+            ? PixelPetActivity.None
+            : PixelPetRules.SelectActivity(Species, Mood, now, reduce);
 
         int shift = mood == PixelPetMood.Nap ? 1 : 0;
-        if (mood == PixelPetMood.Playing)
+        if (mood == PixelPetMood.Playing && !reduce)
         {
             shift += (int)Math.Round(PixelPetRules.GetBobOffsetPixels(mood, now, reduce));
         }
-        else if (petting)
+        if (activity == PixelPetActivity.Hop)
+        {
+            shift += PixelPetRules.GetHopPixels(now % PixelPetRules.ActivityCycleSeconds, PixelPetRules.ActivitySeconds);
+        }
+        if (trick)
+        {
+            double elapsed = PixelPetRules.TrickSeconds - (_trickUntil - now);
+            shift += PixelPetRules.GetHopPixels(elapsed, PixelPetRules.TrickSeconds);
+        }
+        if (petting && !trick)
         {
             shift -= (int)(now * 9.0) % 2;
         }
 
-        for (int y = 0; y < Sprite.Length; y++)
-        {
-            string row = Sprite[y];
-            for (int x = 0; x < row.Length && x < PixelPetRules.GridSize; x++)
-            {
-                char c = row[x];
-                Brush? brush = c switch
-                {
-                    '#' => OutlineBrush,
-                    'b' => BodyBrush,
-                    's' => ShadeBrush,
-                    'p' => PinkBrush,
-                    _ => null
-                };
-                if (brush != null) DrawPixel(drawingContext, x, y + shift, brush, originX, originY, pixel);
-            }
-        }
-
-        // Cheeks.
-        foreach (int x in new[] { 3, 4, 11, 12 })
-            DrawPixel(drawingContext, x, 9 + shift, PinkBrush, originX, originY, pixel);
-
-        bool happyFace = mood == PixelPetMood.Happy || waving;
-        if (mood == PixelPetMood.Nap)
-        {
-            foreach (int x in new[] { 4, 5, 6, 9, 10, 11 })
-                DrawPixel(drawingContext, x, 8 + shift, EyeBrush, originX, originY, pixel);
-        }
-        else if (mood == PixelPetMood.Sleepy)
-        {
-            foreach (int x in new[] { 4, 5, 6, 9, 10, 11 })
-                DrawPixel(drawingContext, x, 8 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 7, 10 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 8, 10 + shift, EyeBrush, originX, originY, pixel);
-        }
-        else if (happyFace)
-        {
-            foreach (int x in new[] { 4, 6, 9, 11 })
-                DrawPixel(drawingContext, x, 8 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 5, 7 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 10, 7 + shift, EyeBrush, originX, originY, pixel);
-            foreach (int x in new[] { 7, 8 })
-                DrawPixel(drawingContext, x, 10 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 6, 9 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 9, 9 + shift, EyeBrush, originX, originY, pixel);
-        }
-        else
-        {
-            bool blink = mood == PixelPetMood.Idle && !reduce && now % 3.6 > 3.45;
-            if (blink)
-            {
-                foreach (int x in new[] { 4, 5, 6, 9, 10, 11 })
-                    DrawPixel(drawingContext, x, 8 + shift, EyeBrush, originX, originY, pixel);
-            }
-            else
-            {
-                foreach (int x in new[] { 5, 10 })
-                {
-                    DrawPixel(drawingContext, x, 7 + shift, EyeBrush, originX, originY, pixel);
-                    DrawPixel(drawingContext, x, 8 + shift, EyeBrush, originX, originY, pixel);
-                }
-            }
-            DrawPixel(drawingContext, 7, 10 + shift, EyeBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 8, 10 + shift, EyeBrush, originX, originY, pixel);
-        }
+        DrawSprite(drawingContext, design, brushes, shift, originX, originY, pixel);
+        DrawFace(drawingContext, design, mood, waving, reduce, now, shift, originX, originY, pixel);
 
         if (waving)
         {
-            int waveOffset = ((int)(now * 6.0) % 2 == 0) ? 0 : -1;
-            DrawPixel(drawingContext, 14, 4 + waveOffset, OutlineBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 14, 5 + waveOffset, BodyBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 14, 6 + waveOffset, BodyBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 13, 6 + waveOffset, OutlineBrush, originX, originY, pixel);
+            if (Species == PixelPetSpecies.Cat)
+            {
+                int waveOffset = ((int)(now * 6.0) % 2 == 0) ? 0 : -1;
+                DrawPixel(drawingContext, 14, 4 + waveOffset, OutlineBrush, originX, originY, pixel);
+                DrawPixel(drawingContext, 14, 5 + waveOffset, brushes.Body, originX, originY, pixel);
+                DrawPixel(drawingContext, 14, 6 + waveOffset, brushes.Body, originX, originY, pixel);
+                DrawPixel(drawingContext, 13, 6 + waveOffset, OutlineBrush, originX, originY, pixel);
+            }
+            else
+            {
+                DrawSparkle(drawingContext, 14, 3, 0, SparkleBrush, originX, originY, pixel);
+            }
         }
 
         if (mood == PixelPetMood.Nap)
@@ -319,13 +297,30 @@ public sealed class PixelPet : FrameworkElement
             DrawZ(drawingContext, 12, 0 + zShift, ZBrush, originX, originY, pixel);
         }
 
-        if (petting)
+        switch (activity)
         {
-            DrawPixel(drawingContext, 11, 0, HeartBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 13, 0, HeartBrush, originX, originY, pixel);
-            foreach (int x in new[] { 11, 12, 13 })
-                DrawPixel(drawingContext, x, 1, HeartBrush, originX, originY, pixel);
-            DrawPixel(drawingContext, 12, 2, HeartBrush, originX, originY, pixel);
+            case PixelPetActivity.Butterfly:
+                DrawButterfly(drawingContext, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Flame:
+                DrawFlame(drawingContext, design.Face, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Hoot:
+                DrawNote(drawingContext, now, originX, originY, pixel);
+                break;
+        }
+
+        if (petting || trick)
+        {
+            DrawHeart(drawingContext, 11, 0, HeartBrush, originX, originY, pixel);
+        }
+
+        if (trick)
+        {
+            int phase = (int)(now * 6.0) % 3;
+            DrawSparkle(drawingContext, 2, 2, phase == 0 ? 1 : 0, SparkleBrush, originX, originY, pixel);
+            DrawSparkle(drawingContext, 13, 2, phase == 1 ? 1 : 0, SparkleBrush, originX, originY, pixel);
+            DrawSparkle(drawingContext, 2, 9, phase == 2 ? 1 : 0, SparkleBrush, originX, originY, pixel);
         }
 
         if (timerDone)
@@ -337,10 +332,138 @@ public sealed class PixelPet : FrameworkElement
         }
     }
 
+    private static void DrawSprite(DrawingContext dc, PixelPetDesign design, SpeciesBrushes brushes,
+        int shift, double originX, double originY, double pixel)
+    {
+        for (int y = 0; y < design.Rows.Length; y++)
+        {
+            string row = design.Rows[y];
+            for (int x = 0; x < row.Length && x < PixelPetRules.GridSize; x++)
+            {
+                Brush? brush = row[x] switch
+                {
+                    '#' => OutlineBrush,
+                    'b' => brushes.Body,
+                    's' => brushes.Shade,
+                    'y' => brushes.Accent,
+                    'p' => PinkBrush,
+                    _ => null
+                };
+                if (brush != null) DrawPixel(dc, x, y + shift, brush, originX, originY, pixel);
+            }
+        }
+    }
+
+    private static void DrawFace(DrawingContext dc, PixelPetDesign design, PixelPetMood mood, bool waving,
+        bool reduce, double now, int shift, double originX, double originY, double pixel)
+    {
+        var face = design.Face;
+        foreach (int x in face.CheekColumns)
+            DrawPixel(dc, x, face.CheekRow + shift, PinkBrush, originX, originY, pixel);
+
+        int[] eyes = [face.EyeLeftX, face.EyeRightX];
+        int eyeY = face.EyeTopY + shift;
+        Brush mouthBrush = design.Beak ? Palettes.TryGetValue(design.Species, out var palette) ? palette.Accent : EyeBrush : EyeBrush;
+        bool happyFace = mood == PixelPetMood.Happy || waving;
+
+        if (mood == PixelPetMood.Nap)
+        {
+            foreach (int x in eyes)
+                for (int dx = -1; dx <= 1; dx++)
+                    DrawPixel(dc, x + dx, eyeY + 1, EyeBrush, originX, originY, pixel);
+        }
+        else if (mood == PixelPetMood.Sleepy)
+        {
+            foreach (int x in eyes)
+                for (int dx = -1; dx <= 1; dx++)
+                    DrawPixel(dc, x + dx, eyeY + 1, EyeBrush, originX, originY, pixel);
+            DrawPixel(dc, face.MouthX, face.MouthY + shift, mouthBrush, originX, originY, pixel);
+            DrawPixel(dc, face.MouthX + 1, face.MouthY + shift, mouthBrush, originX, originY, pixel);
+        }
+        else if (happyFace)
+        {
+            foreach (int x in eyes)
+            {
+                DrawPixel(dc, x, eyeY, EyeBrush, originX, originY, pixel);
+                DrawPixel(dc, x - 1, eyeY + 1, EyeBrush, originX, originY, pixel);
+                DrawPixel(dc, x + 1, eyeY + 1, EyeBrush, originX, originY, pixel);
+            }
+            DrawPixel(dc, face.MouthX, face.MouthY + shift, mouthBrush, originX, originY, pixel);
+            DrawPixel(dc, face.MouthX + 1, face.MouthY + shift, mouthBrush, originX, originY, pixel);
+            DrawPixel(dc, face.MouthX - 1, face.MouthY - 1 + shift, mouthBrush, originX, originY, pixel);
+            DrawPixel(dc, face.MouthX + 2, face.MouthY - 1 + shift, mouthBrush, originX, originY, pixel);
+        }
+        else
+        {
+            bool blink = mood == PixelPetMood.Idle && !reduce && now % 3.6 > 3.45;
+            foreach (int x in eyes)
+            {
+                if (blink)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                        DrawPixel(dc, x + dx, eyeY + 1, EyeBrush, originX, originY, pixel);
+                }
+                else
+                {
+                    DrawPixel(dc, x, eyeY, EyeBrush, originX, originY, pixel);
+                    DrawPixel(dc, x, eyeY + 1, EyeBrush, originX, originY, pixel);
+                }
+            }
+            DrawPixel(dc, face.MouthX, face.MouthY + shift, mouthBrush, originX, originY, pixel);
+            DrawPixel(dc, face.MouthX + 1, face.MouthY + shift, mouthBrush, originX, originY, pixel);
+        }
+    }
+
+    private static void DrawButterfly(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        int bx = 11 + (int)Math.Round(Math.Sin(now * 3.1) * 1.6);
+        int by = 1 + (int)Math.Round(Math.Cos(now *2.3));
+        bool open = ((int)(now * 12.0) & 1) == 0;
+        Brush wing = open ? PinkBrush : SparkleBrush;
+        DrawPixel(dc, bx, by, wing, ox, oy, pixel);
+        DrawPixel(dc, bx + 2, by, wing, ox, oy, pixel);
+        DrawPixel(dc, bx + 1, by + (open ? 0 : 1), OutlineBrush, ox, oy, pixel);
+    }
+
+    private static void DrawFlame(DrawingContext dc, PixelPetFace face, double now, double ox, double oy, double pixel)
+    {
+        int flick = (int)(now * 12.0) & 1;
+        int fx = face.MouthX + 2;
+        int fy = face.MouthY;
+        DrawPixel(dc, fx, fy, FlameOuterBrush, ox, oy, pixel);
+        DrawPixel(dc, fx, fy - 1, FlameOuterBrush, ox, oy, pixel);
+        DrawPixel(dc, fx + 1, fy - 1, FlameInnerBrush, ox, oy, pixel);
+        DrawPixel(dc, fx + 1, fy - 2, FlameInnerBrush, ox, oy, pixel);
+        DrawPixel(dc, fx + 2, fy - 2, FlameOuterBrush, ox, oy, pixel);
+        DrawPixel(dc, fx + 2, fy - 3 + flick, FlameInnerBrush, ox, oy, pixel);
+    }
+
+    private static void DrawNote(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        double phase = now % PixelPetRules.ActivityCycleSeconds;
+        int rise = Math.Clamp((int)(phase / PixelPetRules.ActivitySeconds * 3.0), 0, 3);
+        int nx = 12;
+        int ny = Math.Max(0, 3 - rise);
+        DrawPixel(dc, nx, ny + 3, SparkleBrush, ox, oy, pixel);
+        DrawPixel(dc, nx + 1, ny + 3, SparkleBrush, ox, oy, pixel);
+        DrawPixel(dc, nx + 1, ny + 1, SparkleBrush, ox, oy, pixel);
+        DrawPixel(dc, nx + 1, ny + 2, SparkleBrush, ox, oy, pixel);
+        DrawPixel(dc, nx + 2, ny + 1, SparkleBrush, ox, oy, pixel);
+    }
+
     private static void DrawPixel(DrawingContext dc, int x, int y, Brush brush, double ox, double oy, double pixel)
     {
         if (x < 0 || y < 0 || x >= PixelPetRules.GridSize || y >= PixelPetRules.GridSize) return;
         dc.DrawRectangle(brush, null, new Rect(ox + x * pixel, oy + y * pixel, pixel + 0.01, pixel + 0.01));
+    }
+
+    private static void DrawHeart(DrawingContext dc, int x, int y, Brush brush, double ox, double oy, double pixel)
+    {
+        DrawPixel(dc, x, y, brush, ox, oy, pixel);
+        DrawPixel(dc, x + 2, y, brush, ox, oy, pixel);
+        foreach (int dx in new[] { 0, 1, 2 })
+            DrawPixel(dc, x + dx, y + 1, brush, ox, oy, pixel);
+        DrawPixel(dc, x + 1, y + 2, brush, ox, oy, pixel);
     }
 
     private static void DrawZ(DrawingContext dc, int x, int y, Brush brush, double ox, double oy, double pixel)

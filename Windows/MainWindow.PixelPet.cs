@@ -15,8 +15,14 @@ public partial class MainWindow
 
     private void ApplyPixelPetSettings()
     {
+        var species = PixelPetRules.ParseSpecies(_settings.PixelPetSpecies);
         if (PixelPet != null)
+        {
             PixelPet.Visibility = _settings.ShowPixelPet ? Visibility.Visible : Visibility.Collapsed;
+            PixelPet.Species = species;
+        }
+        if (ExpandedPixelPet != null) ExpandedPixelPet.Species = species;
+        if (CompactPixelPet != null) CompactPixelPet.Species = species;
         UpdatePixelPetState();
         UpdateExpandedPetVisibility();
     }

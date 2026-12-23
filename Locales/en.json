@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "The lightweight translation runtime is missing or could not load. Reinstall the latest V-Notch build.",
   "translation.liteHint": "100 languages · CPU · Kept ready while translation is enabled. For short text; quality varies by language.",
   "spotlight.partial": "File search is incomplete",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Show pixel pet in the idle pill",
   "settings.showPixelPet.hint": "Show a tiny local pixel pet in the idle pill. It reacts to music, battery and the timer.",
   "settings.showPixelPet.keywords": "pixel pet idle pill cute cat doodle companion animation virtual mascot sprite",
+  "settings.pixelPetSpecies": "Pet",
+  "settings.pixelPetSpecies.hint": "Choose which pet sits in the notch.",
+  "settings.pixelPetSpecies.keywords": "pet animal choose species dragon fox bunny owl cat companion",
+  "settings.pixelPetSpecies.bunny": "Bunny",
+  "settings.pixelPetSpecies.cat": "Cat",
+  "settings.pixelPetSpecies.dragon": "Dragon",
+  "settings.pixelPetSpecies.fox": "Fox",
+  "settings.pixelPetSpecies.owl": "Owl",
   "settings.idleAutoHideDelay": "Idle delay",
   "settings.idleAutoHideDelay.hint": "How long to wait before hiding the inactive notch.",
   "settings.idleAutoHideDelay.keywords": "idle delay timeout duration seconds wait time before hide empty inactive interval",

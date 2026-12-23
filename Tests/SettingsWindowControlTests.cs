@@ -581,6 +581,24 @@ public sealed class SettingsWindowControlTests
     });
 
     [Fact]
+    public void PixelPetSpeciesSelectionRoundTripsAndSurvivesLocalization() => SharedStaTestRunner.RunAsync(async _ =>
+    {
+        using var fixture = new Fixture();
+        var window = fixture.Window;
+        var combo = Assert.IsType<ComboBox>(window.FindName("PixelPetSpeciesCombo"));
+        Assert.Equal(5, combo.Items.Count);
+        Assert.Equal("cat", window.ReadSettingsFromUi().PixelPetSpecies);
+        combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().First(item => (item.Tag as string) == "dragon");
+        Assert.Equal("dragon", window.ReadSettingsFromUi().PixelPetSpecies);
+        Loc.SetLanguage("vi");
+        window.ApplyLocalization();
+        Assert.Equal("dragon", window.ReadSettingsFromUi().PixelPetSpecies);
+        Assert.Equal(Loc.Get("settings.pixelPetSpecies.dragon"), ((ComboBoxItem)combo.SelectedItem!).Content);
+        await window.ApplyWithoutClosingAsync();
+        Assert.Equal("dragon", fixture.Service.Applied!.PixelPetSpecies);
+    });
+
+    [Fact]
     public void LegacyGlassCapturePreferenceIsRetiredInFavorOfGhostMode() => SharedStaTestRunner.Run(() =>
     {
         using var fixture = new Fixture();

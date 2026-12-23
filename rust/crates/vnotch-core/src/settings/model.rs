@@ -446,6 +446,9 @@ pub struct NotchSettings {
     pub enable_idle_auto_hide: bool,
     /// Show the pixel pet in the idle pill.
     pub show_pixel_pet: bool,
+    /// Pixel pet species key (`"cat"`, `"dragon"`, `"fox"`, `"bunny"`, `"owl"`).
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub pixel_pet_species: String,
     /// Idle auto-hide delay in ms `[1, 60000]`.
     pub idle_auto_hide_delay: i32,
     /// Show music change notifications.
@@ -738,6 +741,7 @@ impl Default for NotchSettings {
             debug_window_y: None,
             enable_idle_auto_hide: false,
             show_pixel_pet: true,
+            pixel_pet_species: "cat".to_owned(),
             idle_auto_hide_delay: 5000,
             show_music_notifications: true,
             show_system_notifications: true,
@@ -1014,6 +1018,7 @@ impl NotchSettings {
             && self.enable_debug_mode == o.enable_debug_mode
             && self.enable_idle_auto_hide == o.enable_idle_auto_hide
             && self.show_pixel_pet == o.show_pixel_pet
+            && self.pixel_pet_species == o.pixel_pet_species
             && self.idle_auto_hide_delay == o.idle_auto_hide_delay
             && self.show_music_notifications == o.show_music_notifications
             && self.show_system_notifications == o.show_system_notifications

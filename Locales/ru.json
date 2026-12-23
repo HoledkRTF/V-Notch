@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Среда лёгкого перевода отсутствует или не загружается. Переустановите последнюю версию V-Notch.",
   "translation.liteHint": "100 языков · CPU · Модель остаётся готовой, пока перевод включён. Для коротких текстов; качество зависит от языка.",
   "spotlight.partial": "Поиск файлов не завершён",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Показывать пиксельного питомца в неактивной капсуле",
   "settings.showPixelPet.hint": "Показывает маленького локального пиксельного питомца в неактивной капсуле. Он реагирует на музыку, батарею и таймер.",
   "settings.showPixelPet.keywords": "пиксель питомец бездействие капсула милый кот анимация маскот",
+  "settings.pixelPetSpecies": "Питомец",
+  "settings.pixelPetSpecies.hint": "Выберите, какой питомец будет в капсуле.",
+  "settings.pixelPetSpecies.keywords": "питомец животное выбор вид дракон лиса кролик сова кот",
+  "settings.pixelPetSpecies.bunny": "Кролик",
+  "settings.pixelPetSpecies.cat": "Кот",
+  "settings.pixelPetSpecies.dragon": "Дракон",
+  "settings.pixelPetSpecies.fox": "Лиса",
+  "settings.pixelPetSpecies.owl": "Сова",
   "settings.idleAutoHideDelay": "Задержка до скрытия",
   "settings.idleAutoHideDelay.hint": "Через сколько секунд бездействия убирать шторку с экрана.",
   "settings.idleAutoHideDelay.keywords": "задержка тайм-аут время ожидания секунды интервал",

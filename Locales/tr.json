@@ -1,4 +1,4 @@
-{
+﻿{
   "translation.liteRuntimeMissing": "Hafif çeviri çalışma zamanı eksik veya yüklenemedi. En son V-Notch sürümünü yeniden yükleyin.",
   "translation.liteHint": "100 dil · CPU · Çeviri açıkken model hazır tutulur. Kısa metinler için; kalite dile göre değişir.",
   "spotlight.partial": "Dosya araması tamamlanmadı",
@@ -461,6 +461,14 @@
   "settings.showPixelPet": "Boşta hapında piksel evcil hayvanı göster",
   "settings.showPixelPet.hint": "Boşta hapında küçük yerel bir piksel evcil hayvanı gösterir. Müzik, pil ve zamanlayıcıya tepki verir.",
   "settings.showPixelPet.keywords": "piksel evcil hayvan boşta hap sevimli kedi animasyon maskot",
+  "settings.pixelPetSpecies": "Evcil hayvan",
+  "settings.pixelPetSpecies.hint": "Hapda hangi evcil hayvanın oturacağını seçin.",
+  "settings.pixelPetSpecies.keywords": "evcil hayvan seç tür ejderha tilki tavşan baykuş kedi",
+  "settings.pixelPetSpecies.bunny": "Tavşan",
+  "settings.pixelPetSpecies.cat": "Kedi",
+  "settings.pixelPetSpecies.dragon": "Ejderha",
+  "settings.pixelPetSpecies.fox": "Tilki",
+  "settings.pixelPetSpecies.owl": "Baykuş",
   "settings.idleAutoHideDelay": "Gizleme bekleme süresi",
   "settings.idleAutoHideDelay.hint": "Çentik gizlenmeden önce ne kadar süre boşta bekleneceği (saniye).",
   "settings.idleAutoHideDelay.keywords": "boşta gecikme süre bekleme saniye aralık",
