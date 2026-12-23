@@ -28,6 +28,9 @@ public sealed class MainWindowUpdateNotificationTests
             await using var fixture = CreateFixture(service);
             var window = fixture.Window;
             await ShowExpandedForPulseAsync(window, ct);
+            // The testhost runs inside the git checkout; simulate a packaged install so the
+            // injected update service receives the check instead of the source updater.
+            Set(window, "_sourceAutoUpdateActive", false);
             var restingColor = window.UpdateIconBrush.Color;
             Field<NotchSettings>(window, "_settings").AutoCheckUpdates = true;
             var check = (Task)Invoke(window, "CheckForUpdatesAsync")!;

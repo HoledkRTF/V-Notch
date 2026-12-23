@@ -308,6 +308,20 @@ pub struct NotchSettings {
     /// Global clipboard drawer hotkey.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub clipboard_hotkey: String,
+    /// Global toggle-notch hotkey.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub toggle_notch_hotkey: String,
+    /// Global keep-awake hotkey.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub keep_awake_hotkey: String,
+    /// Global mute-microphone hotkey.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub mute_mic_hotkey: String,
+    /// Global timer hotkey.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub timer_hotkey: String,
+    /// Keep-awake duration in minutes `[0, 240]`.
+    pub keep_awake_minutes: i32,
     /// Active live translation model ID.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub translation_model_id: String,
@@ -498,6 +512,8 @@ pub struct NotchSettings {
     pub spotlight_deep_seek_model: String,
     /// Spotify lyrics overlay toggle.
     pub enable_spotify_lyrics: bool,
+    /// Show extra lyric text (translations and romanization).
+    pub enable_lyric_extra_text: bool,
     /// Comma-separated lyrics provider priority order.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub lyrics_provider_priority: String,
@@ -661,6 +677,11 @@ impl Default for NotchSettings {
             clipboard_capture_files: true,
             clipboard_capture_delay: 250,
             clipboard_hotkey: String::new(),
+            toggle_notch_hotkey: String::new(),
+            keep_awake_hotkey: String::new(),
+            mute_mic_hotkey: String::new(),
+            timer_hotkey: String::new(),
+            keep_awake_minutes: 0,
             translation_model_id: "small100-int8-v1".to_owned(),
             enable_live_translation: false,
             translation_ignore_fullscreen: true,
@@ -745,6 +766,7 @@ impl Default for NotchSettings {
             spotlight_deep_seek_api_key: Some(String::new()),
             spotlight_deep_seek_model: String::new(),
             enable_spotify_lyrics: true,
+            enable_lyric_extra_text: true,
             lyrics_provider_priority: DEFAULT_LYRICS_PROVIDER_PRIORITY.to_owned(),
             enable_spotify_canvas: true,
             spotify_canvas_consent_version: 1,
@@ -825,6 +847,7 @@ impl NotchSettings {
         self.height = self.height.clamp(1, 8192);
         self.corner_radius = self.corner_radius.clamp(0, 4096);
         self.clipboard_capture_delay = self.clipboard_capture_delay.clamp(100, 2000);
+        self.keep_awake_minutes = self.keep_awake_minutes.clamp(0, 240);
         self.clamp_translation_bounds();
         self.ai_usage_bar_height = self.ai_usage_bar_height.clamp(3, 10);
         self.ai_usage_motion_intensity = self.ai_usage_motion_intensity.clamp(0, 100);
@@ -950,6 +973,7 @@ impl NotchSettings {
             && self.clipboard_capture_images == o.clipboard_capture_images
             && self.clipboard_capture_files == o.clipboard_capture_files
             && self.clipboard_capture_delay == o.clipboard_capture_delay
+            && self.keep_awake_minutes == o.keep_awake_minutes
             && self.enable_live_translation == o.enable_live_translation
             && self.translation_ignore_fullscreen == o.translation_ignore_fullscreen
             && self.auto_live_translation == o.auto_live_translation
@@ -1011,6 +1035,7 @@ impl NotchSettings {
             && self.spotlight_default_ai == o.spotlight_default_ai
             && self.spotlight_ai_words_per_second == o.spotlight_ai_words_per_second
             && self.enable_spotify_lyrics == o.enable_spotify_lyrics
+            && self.enable_lyric_extra_text == o.enable_lyric_extra_text
             && self.enable_spotify_canvas == o.enable_spotify_canvas
             && self.spotify_canvas_consent_version == o.spotify_canvas_consent_version
             && self.enable_you_tube_subtitles == o.enable_you_tube_subtitles
@@ -1089,6 +1114,10 @@ impl NotchSettings {
             && str_bytes_eq(&self.accent_color, &o.accent_color)
             && str_bytes_eq(&self.monitor_device_id, &o.monitor_device_id)
             && str_bytes_eq(&self.clipboard_hotkey, &o.clipboard_hotkey)
+            && str_bytes_eq(&self.toggle_notch_hotkey, &o.toggle_notch_hotkey)
+            && str_bytes_eq(&self.keep_awake_hotkey, &o.keep_awake_hotkey)
+            && str_bytes_eq(&self.mute_mic_hotkey, &o.mute_mic_hotkey)
+            && str_bytes_eq(&self.timer_hotkey, &o.timer_hotkey)
             && str_bytes_eq(&self.translation_model_id, &o.translation_model_id)
             && str_bytes_eq(
                 &self.translation_excluded_apps,

@@ -45,7 +45,10 @@ public sealed class MainWindowAnimationHelperTests
             Assert.Equal(display, window.DisplayStatusButton.IsHitTestVisible);
             Assert.Equal(settingsButton ? Visibility.Visible : Visibility.Collapsed, window.SettingsButton.Visibility);
             Assert.Equal(settingsButton, window.SettingsButton.IsHitTestVisible);
-            Assert.Equal(network || display || settingsButton, window.ExpandedStatusBarHost.IsHitTestVisible);
+            // The keep-awake button is always available in the expanded status bar.
+            Assert.Equal(Visibility.Visible, window.KeepAwakeButton.Visibility);
+            Assert.True(window.KeepAwakeButton.IsHitTestVisible);
+            Assert.True(window.ExpandedStatusBarHost.IsHitTestVisible);
             Assert.Equal(0, Grid.GetColumn(window.SharedSettingsHost));
             Assert.Equal(1, Grid.GetColumn(window.DisplayStatusButton));
             Assert.Equal(2, Grid.GetColumn(window.NetworkStatusButton));
