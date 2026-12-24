@@ -446,7 +446,8 @@ pub struct NotchSettings {
     pub enable_idle_auto_hide: bool,
     /// Show the pixel pet in the idle pill.
     pub show_pixel_pet: bool,
-    /// Pixel pet species key (`"cat"`, `"dragon"`, `"fox"`, `"bunny"`, `"owl"`).
+    /// Pixel pet species key (`"cat"`, `"dragon"`, `"fox"`, `"bunny"`, `"owl"`,
+    /// `"puppy"`, `"panda"`, `"frog"`, `"penguin"`, `"unicorn"`).
     #[serde(deserialize_with = "deserialize_null_default")]
     pub pixel_pet_species: String,
     /// Idle auto-hide delay in ms `[1, 60000]`.

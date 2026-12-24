@@ -23,7 +23,8 @@ public sealed record PixelPetDesign(
     uint AccentColor,
     uint WingColor = 0,
     uint HornColor = 0,
-    bool Beak = false);
+    bool Beak = false,
+    bool LightEyes = false);
 
 public static class PixelPetArt
 {
@@ -33,6 +34,11 @@ public static class PixelPetArt
     private static readonly PixelPetFace FoxFace = new(6, 13, 8, 9, 11, 10, [5, 14]);
     private static readonly PixelPetFace BunnyFace = new(6, 13, 9, 9, 12, 11, [5, 14]);
     private static readonly PixelPetFace OwlFace = new(6, 13, 7, 9, 10, 9, []);
+    private static readonly PixelPetFace PuppyFace = new(6, 13, 4, 9, 6, 5, [4, 5, 14, 15]);
+    private static readonly PixelPetFace PandaFace = new(6, 13, 8, 9, 11, 12, [4, 5, 14, 15]);
+    private static readonly PixelPetFace FrogFace = new(4, 15, 2, 9, 6, 4, [5, 14]);
+    private static readonly PixelPetFace PenguinFace = new(7, 12, 4, 9, 7, 6, [7, 12]);
+    private static readonly PixelPetFace UnicornFace = new(6, 13, 8, 9, 11, 10, [4, 5, 14, 15]);
 
     private static readonly PixelPetDesign Cat = new(
         PixelPetSpecies.Cat,
@@ -173,6 +179,145 @@ public static class PixelPetArt
         WingColor: 0xA9744A,
         Beak: true);
 
+    private static readonly PixelPetDesign Puppy = new(
+        PixelPetSpecies.Puppy,
+        [
+            "....................",
+            "..###..........###..",
+            "..#bb#........#bb#..",
+            "..#bsb#......#bsb#..",
+            "..#bbbbbbbbbbbbbb#..",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#aaaaaaaaaaaaaaaa#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbssssssssssssbb#.",
+            "..#bssssssssssssb#..",
+            "..#bbb#......#bbb#..",
+            "..#sss#......#sss#..",
+            "..#####......#####..",
+            "....................",
+            "....................",
+        ],
+        PuppyFace,
+        0xE0A458, 0xFFF0D0, 0xE0524E);
+
+    private static readonly PixelPetDesign Panda = new(
+        PixelPetSpecies.Panda,
+        [
+            "....................",
+            "...###........###...",
+            "..#sss#......#sss#..",
+            "..#sss#......#sss#..",
+            "..#bbbbbbbbbbbbbb#..",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#sbbsssbbbbsssbbs#.",
+            ".#sbbsssbbbbsssbbs#.",
+            ".#sbbsssbbbbsssbbs#.",
+            ".#sbbsssbbbbsssbbs#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            "..#bbbbbbbbbbbbbb#..",
+            "..#sss#......#sss#..",
+            "..#sss#......#sss#..",
+            "..#####......#####..",
+            "....................",
+            "....................",
+        ],
+        PandaFace,
+        0xF2EFE8, 0x2E2A33, 0x7FBF5A,
+        LightEyes: true);
+
+    private static readonly PixelPetDesign Frog = new(
+        PixelPetSpecies.Frog,
+        [
+            "....................",
+            "...##..........##...",
+            "..#bb#........#bb#..",
+            "..#bb#........#bb#..",
+            "..#bbb#......#bbb#..",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbssssssssbbbb#.",
+            ".#bbbssssssssssbbb#.",
+            ".#bbbssssssssssbbb#.",
+            "..#bbssssssssssbb#..",
+            "..#bbbbbbbbbbbbbb#..",
+            "..#sss#......#sss#..",
+            "..#sss#......#sss#..",
+            "..#####......#####..",
+            "....................",
+            "...................."
+        ],
+        FrogFace,
+        0x7CC96B, 0xDDF2A6, 0xFF8A80);
+
+    private static readonly PixelPetDesign Penguin = new(
+        PixelPetSpecies.Penguin,
+        [
+            ".......######.......",
+            "......#bbbbbb#......",
+            ".....#bbbbbbbb#.....",
+            ".....#bbbbbbbb#.....",
+            ".....#bssssssb#.....",
+            ".....#bssssssb#.....",
+            ".....#bssssssb#.....",
+            ".....#bssssssb#.....",
+            "....#bwsssssswb#....",
+            "....#bwsssssswb#....",
+            "....#bwsssssswb#....",
+            "....#bwsssssswb#....",
+            "....#bbssssssbb#....",
+            ".....#bbssssbb#.....",
+            ".....#bbbbbbbb#.....",
+            ".....##########.....",
+            "....#aa#....#aa#....",
+            "....####....####....",
+            "....................",
+            "...................."
+        ],
+        PenguinFace,
+        0x2F364D, 0xF3F6FB, 0xF5A623,
+        WingColor: 0x22273A);
+
+    private static readonly PixelPetDesign Unicorn = new(
+        PixelPetSpecies.Unicorn,
+        [
+            ".........##.........",
+            "........#hh#........",
+            "..#bb#..#hh#..#bb#..",
+            "..#bbb#.#hh#.#bbb#..",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbww#.",
+            ".#bbbbbbbbbbbbbbww#.",
+            ".#bbbbbbbbbbbbbbww#.",
+            ".#bbbbbbbbbbbbbbww#.",
+            ".#bbbbbbbbbbbbbbww#.",
+            ".#bbbbbbbbbbbbbbww#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbbbbbbbbbbbbbbb#.",
+            ".#bbssssssssssssbb#.",
+            "..#bbssssssssssbb#..",
+            "..#bbb#......#bbb#..",
+            "..#sss#......#sss#..",
+            "..#####......#####..",
+            "....................",
+            "...................."
+        ],
+        UnicornFace,
+        0xF7F2FF, 0xE0D0F5, 0xC7A3FF,
+        WingColor: 0xFF9ED2,
+        HornColor: 0xFFE27A);
+
     private static readonly IReadOnlyDictionary<PixelPetSpecies, PixelPetDesign> Designs =
         new Dictionary<PixelPetSpecies, PixelPetDesign>
         {
@@ -180,7 +325,12 @@ public static class PixelPetArt
             [PixelPetSpecies.Dragon] = Dragon,
             [PixelPetSpecies.Fox] = Fox,
             [PixelPetSpecies.Bunny] = Bunny,
-            [PixelPetSpecies.Owl] = Owl
+            [PixelPetSpecies.Owl] = Owl,
+            [PixelPetSpecies.Puppy] = Puppy,
+            [PixelPetSpecies.Panda] = Panda,
+            [PixelPetSpecies.Frog] = Frog,
+            [PixelPetSpecies.Penguin] = Penguin,
+            [PixelPetSpecies.Unicorn] = Unicorn
         };
 
     public static PixelPetDesign Get(PixelPetSpecies species) =>

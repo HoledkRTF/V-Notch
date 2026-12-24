@@ -17,7 +17,12 @@ public enum PixelPetSpecies
     Dragon,
     Fox,
     Bunny,
-    Owl
+    Owl,
+    Puppy,
+    Panda,
+    Frog,
+    Penguin,
+    Unicorn
 }
 
 public enum PixelPetActivity
@@ -26,7 +31,12 @@ public enum PixelPetActivity
     Butterfly,
     Flame,
     Hop,
-    Hoot
+    Hoot,
+    Ball,
+    Bamboo,
+    Fly,
+    Slide,
+    Sparkle
 }
 
 public readonly record struct PixelPetInput(
@@ -82,6 +92,11 @@ public static class PixelPetRules
             "fox" => PixelPetSpecies.Fox,
             "bunny" => PixelPetSpecies.Bunny,
             "owl" => PixelPetSpecies.Owl,
+            "puppy" => PixelPetSpecies.Puppy,
+            "panda" => PixelPetSpecies.Panda,
+            "frog" => PixelPetSpecies.Frog,
+            "penguin" => PixelPetSpecies.Penguin,
+            "unicorn" => PixelPetSpecies.Unicorn,
             _ => PixelPetSpecies.Cat
         };
 
@@ -91,6 +106,11 @@ public static class PixelPetRules
         PixelPetSpecies.Fox => "fox",
         PixelPetSpecies.Bunny => "bunny",
         PixelPetSpecies.Owl => "owl",
+        PixelPetSpecies.Puppy => "puppy",
+        PixelPetSpecies.Panda => "panda",
+        PixelPetSpecies.Frog => "frog",
+        PixelPetSpecies.Penguin => "penguin",
+        PixelPetSpecies.Unicorn => "unicorn",
         _ => "cat"
     };
 
@@ -114,8 +134,19 @@ public static class PixelPetRules
             (PixelPetSpecies.Fox, true) => PixelPetActivity.Butterfly,
             (PixelPetSpecies.Bunny, true) => PixelPetActivity.Butterfly,
             (PixelPetSpecies.Owl, false) => PixelPetActivity.Hoot,
+            (PixelPetSpecies.Puppy, false) => PixelPetActivity.Ball,
+            (PixelPetSpecies.Panda, false) => PixelPetActivity.Bamboo,
+            (PixelPetSpecies.Frog, false) => PixelPetActivity.Fly,
+            (PixelPetSpecies.Penguin, false) => PixelPetActivity.Slide,
+            (PixelPetSpecies.Unicorn, false) => PixelPetActivity.Sparkle,
             _ => PixelPetActivity.Hop
         };
+    }
+
+    public static int GetSlidePixels(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0) return 0;
+        return (int)Math.Round(Math.Sin(seconds * 7.0));
     }
 
     public static int GetHopPixels(double elapsedSeconds, double durationSeconds)

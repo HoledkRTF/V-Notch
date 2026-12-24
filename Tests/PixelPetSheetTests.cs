@@ -19,7 +19,12 @@ public sealed class PixelPetSheetTests
         PixelPetSpecies.Dragon,
         PixelPetSpecies.Fox,
         PixelPetSpecies.Bunny,
-        PixelPetSpecies.Owl
+        PixelPetSpecies.Owl,
+        PixelPetSpecies.Puppy,
+        PixelPetSpecies.Panda,
+        PixelPetSpecies.Frog,
+        PixelPetSpecies.Penguin,
+        PixelPetSpecies.Unicorn
     ];
 
     // Activity == null means the species' primary activity.

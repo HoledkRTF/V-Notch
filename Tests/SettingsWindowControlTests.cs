@@ -586,7 +586,7 @@ public sealed class SettingsWindowControlTests
         using var fixture = new Fixture();
         var window = fixture.Window;
         var combo = Assert.IsType<ComboBox>(window.FindName("PixelPetSpeciesCombo"));
-        Assert.Equal(5, combo.Items.Count);
+        Assert.Equal(10, combo.Items.Count);
         Assert.Equal("cat", window.ReadSettingsFromUi().PixelPetSpecies);
         combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().First(item => (item.Tag as string) == "dragon");
         Assert.Equal("dragon", window.ReadSettingsFromUi().PixelPetSpecies);
@@ -594,8 +594,12 @@ public sealed class SettingsWindowControlTests
         window.ApplyLocalization();
         Assert.Equal("dragon", window.ReadSettingsFromUi().PixelPetSpecies);
         Assert.Equal(Loc.Get("settings.pixelPetSpecies.dragon"), ((ComboBoxItem)combo.SelectedItem!).Content);
+        combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().First(item => (item.Tag as string) == "unicorn");
+        Assert.Equal("unicorn", window.ReadSettingsFromUi().PixelPetSpecies);
+        Assert.Equal(Loc.Get("settings.pixelPetSpecies.unicorn"), ((ComboBoxItem)combo.SelectedItem!).Content);
+        Assert.NotEqual("settings.pixelPetSpecies.unicorn", ((ComboBoxItem)combo.SelectedItem!).Content);
         await window.ApplyWithoutClosingAsync();
-        Assert.Equal("dragon", fixture.Service.Applied!.PixelPetSpecies);
+        Assert.Equal("unicorn", fixture.Service.Applied!.PixelPetSpecies);
     });
 
     [Fact]

@@ -24,11 +24,17 @@ public sealed class PixelPet : FrameworkElement
     private static readonly Brush OutlineBrush = FrozenBrush(0x3A, 0x25, 0x28);
     private static readonly Brush PinkBrush = FrozenBrush(0xFF, 0x8F, 0xA8);
     private static readonly Brush EyeBrush = FrozenBrush(0x2B, 0x1C, 0x1F);
+    private static readonly Brush LightEyeBrush = FrozenBrush(0xFF, 0xF8, 0xF2);
     private static readonly Brush HeartBrush = FrozenBrush(0xFF, 0x5D, 0x7A);
     private static readonly Brush SparkleBrush = FrozenBrush(0xFF, 0xE5, 0x78);
     private static readonly Brush ZBrush = FrozenBrush(0xBD, 0xE6, 0xFF);
     private static readonly Brush FlameOuterBrush = FrozenBrush(0xFF, 0x8A, 0x3D);
     private static readonly Brush FlameInnerBrush = FrozenBrush(0xFF, 0xE0, 0x66);
+    private static readonly Brush BallBrush = FrozenBrush(0xE0, 0x52, 0x4E);
+    private static readonly Brush BambooBrush = FrozenBrush(0x6F, 0xBF, 0x5A);
+    private static readonly Brush BambooLeafBrush = FrozenBrush(0x9A, 0xDD, 0x7C);
+    private static readonly Brush FlyBrush = FrozenBrush(0x2B, 0x2A, 0x3A);
+    private static readonly Brush SnowBrush = FrozenBrush(0xD8, 0xEE, 0xFF);
 
     private static readonly IReadOnlyDictionary<PixelPetSpecies, SpeciesBrushes> Palettes = BuildPalettes();
 
@@ -287,6 +293,10 @@ public sealed class PixelPet : FrameworkElement
         {
             shift -= (int)(now * 9.0) % 2;
         }
+        if (activity == PixelPetActivity.Slide)
+        {
+            originX += PixelPetRules.GetSlidePixels(now) * pixel;
+        }
 
         DrawSprite(drawingContext, design, brushes, shift, originX, originY, pixel);
         DrawFace(drawingContext, design, mood, waving, reduce, now, shift, originX, originY, pixel);
@@ -323,6 +333,21 @@ public sealed class PixelPet : FrameworkElement
                 break;
             case PixelPetActivity.Hoot:
                 DrawNote(drawingContext, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Ball:
+                DrawBall(drawingContext, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Bamboo:
+                DrawBamboo(drawingContext, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Fly:
+                DrawFly(drawingContext, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Slide:
+                DrawSlide(drawingContext, now, originX, originY, pixel);
+                break;
+            case PixelPetActivity.Sparkle:
+                DrawUnicornSparkle(drawingContext, now, originX, originY, pixel);
                 break;
         }
 
@@ -382,19 +407,20 @@ public sealed class PixelPet : FrameworkElement
         int[] eyes = [face.EyeLeftX, face.EyeRightX];
         int eyeY = face.EyeTopY + shift;
         Brush mouthBrush = design.Beak ? Palettes.TryGetValue(design.Species, out var palette) ? palette.Accent : EyeBrush : EyeBrush;
+        Brush eyeBrush = design.LightEyes ? LightEyeBrush : EyeBrush;
         bool happyFace = mood == PixelPetMood.Happy || waving;
 
         if (mood == PixelPetMood.Nap)
         {
             foreach (int x in eyes)
                 for (int dx = -1; dx <= 1; dx++)
-                    DrawPixel(dc, x + dx, eyeY + 1, EyeBrush, originX, originY, pixel);
+                    DrawPixel(dc, x + dx, eyeY + 1, eyeBrush, originX, originY, pixel);
         }
         else if (mood == PixelPetMood.Sleepy)
         {
             foreach (int x in eyes)
                 for (int dx = -1; dx <= 1; dx++)
-                    DrawPixel(dc, x + dx, eyeY + 1, EyeBrush, originX, originY, pixel);
+                    DrawPixel(dc, x + dx, eyeY + 1, eyeBrush, originX, originY, pixel);
             DrawPixel(dc, face.MouthX, face.MouthY + shift, mouthBrush, originX, originY, pixel);
             DrawPixel(dc, face.MouthX + 1, face.MouthY + shift, mouthBrush, originX, originY, pixel);
         }
@@ -402,9 +428,9 @@ public sealed class PixelPet : FrameworkElement
         {
             foreach (int x in eyes)
             {
-                DrawPixel(dc, x, eyeY, EyeBrush, originX, originY, pixel);
-                DrawPixel(dc, x - 1, eyeY + 1, EyeBrush, originX, originY, pixel);
-                DrawPixel(dc, x + 1, eyeY + 1, EyeBrush, originX, originY, pixel);
+                DrawPixel(dc, x, eyeY, eyeBrush, originX, originY, pixel);
+                DrawPixel(dc, x - 1, eyeY + 1, eyeBrush, originX, originY, pixel);
+                DrawPixel(dc, x + 1, eyeY + 1, eyeBrush, originX, originY, pixel);
             }
             DrawPixel(dc, face.MouthX, face.MouthY + shift, mouthBrush, originX, originY, pixel);
             DrawPixel(dc, face.MouthX + 1, face.MouthY + shift, mouthBrush, originX, originY, pixel);
@@ -419,12 +445,12 @@ public sealed class PixelPet : FrameworkElement
                 if (blink)
                 {
                     for (int dx = -1; dx <= 1; dx++)
-                        DrawPixel(dc, x + dx, eyeY + 1, EyeBrush, originX, originY, pixel);
+                        DrawPixel(dc, x + dx, eyeY + 1, eyeBrush, originX, originY, pixel);
                 }
                 else
                 {
-                    DrawPixel(dc, x, eyeY, EyeBrush, originX, originY, pixel);
-                    DrawPixel(dc, x, eyeY + 1, EyeBrush, originX, originY, pixel);
+                    DrawPixel(dc, x, eyeY, eyeBrush, originX, originY, pixel);
+                    DrawPixel(dc, x, eyeY + 1, eyeBrush, originX, originY, pixel);
                 }
             }
             DrawPixel(dc, face.MouthX, face.MouthY + shift, mouthBrush, originX, originY, pixel);
@@ -467,6 +493,59 @@ public sealed class PixelPet : FrameworkElement
         DrawPixel(dc, nx + 1, ny + 1, SparkleBrush, ox, oy, pixel);
         DrawPixel(dc, nx + 1, ny + 2, SparkleBrush, ox, oy, pixel);
         DrawPixel(dc, nx + 2, ny + 1, SparkleBrush, ox, oy, pixel);
+    }
+
+    private static void DrawBall(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        double phase = now % PixelPetRules.ActivityCycleSeconds;
+        int bounce = (int)Math.Round(Math.Abs(Math.Sin(phase / PixelPetRules.ActivitySeconds * Math.PI * 2.0)) * 2.0);
+        int bx = 16;
+        int by = 14 - bounce;
+        DrawPixel(dc, bx, by, BallBrush, ox, oy, pixel);
+        DrawPixel(dc, bx + 1, by, BallBrush, ox, oy, pixel);
+        DrawPixel(dc, bx, by + 1, BallBrush, ox, oy, pixel);
+        DrawPixel(dc, bx + 1, by + 1, OutlineBrush, ox, oy, pixel);
+    }
+
+    private static void DrawBamboo(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        double phase = now % PixelPetRules.ActivityCycleSeconds;
+        int nibble = (int)(phase * 8.0) & 1;
+        int bx = 15;
+        for (int y = 0; y <= 14; y++)
+            DrawPixel(dc, bx, y, BambooBrush, ox, oy, pixel);
+        for (int y = 3; y <= 12; y += 3)
+            DrawPixel(dc, bx, y, BambooLeafBrush, ox, oy, pixel);
+        DrawPixel(dc, bx + 1, 2 + nibble, BambooLeafBrush, ox, oy, pixel);
+        DrawPixel(dc, bx + 2, 2 + nibble, BambooLeafBrush, ox, oy, pixel);
+    }
+
+    private static void DrawFly(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        int fx = 13 + (int)Math.Round(Math.Sin(now * 5.0) * 2.0);
+        int fy = 3 + (int)Math.Round(Math.Cos(now * 3.7));
+        bool wingsUp = ((int)(now * 12.0) & 1) == 0;
+        DrawPixel(dc, fx, fy, FlyBrush, ox, oy, pixel);
+        DrawPixel(dc, fx, fy + 1, FlyBrush, ox, oy, pixel);
+        DrawPixel(dc, fx - 1, fy - (wingsUp ? 1 : 0), SnowBrush, ox, oy, pixel);
+        DrawPixel(dc, fx + 1, fy - (wingsUp ? 1 : 0), SnowBrush, ox, oy, pixel);
+    }
+
+    private static void DrawSlide(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        int frame = (int)(now * 10.0) & 1;
+        DrawPixel(dc, 17, 17 - frame, SnowBrush, ox, oy, pixel);
+        DrawPixel(dc, 18, 17 - frame, SnowBrush, ox, oy, pixel);
+        DrawPixel(dc, 1, 17 - frame, SnowBrush, ox, oy, pixel);
+        DrawPixel(dc, 2, 17 - frame, SnowBrush, ox, oy, pixel);
+    }
+
+    private static void DrawUnicornSparkle(DrawingContext dc, double now, double ox, double oy, double pixel)
+    {
+        int phase = (int)(now * 8.0) % 3;
+        DrawSparkle(dc, 2, 3, phase == 0 ? 1 : 0, SparkleBrush, ox, oy, pixel);
+        DrawSparkle(dc, 17, 3, phase == 1 ? 1 : 0, SparkleBrush, ox, oy, pixel);
+        DrawSparkle(dc, 3, 12, phase == 2 ? 1 : 0, SparkleBrush, ox, oy, pixel);
     }
 
     private static void DrawPixel(DrawingContext dc, int x, int y, Brush brush, double ox, double oy, double pixel)

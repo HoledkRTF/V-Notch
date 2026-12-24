@@ -68,7 +68,12 @@ public sealed class PixelPetTests
     [InlineData("FOX", PixelPetSpecies.Fox, "fox")]
     [InlineData("bunny", PixelPetSpecies.Bunny, "bunny")]
     [InlineData("owl", PixelPetSpecies.Owl, "owl")]
-    [InlineData("penguin", PixelPetSpecies.Cat, "cat")]
+    [InlineData("puppy", PixelPetSpecies.Puppy, "puppy")]
+    [InlineData("Panda", PixelPetSpecies.Panda, "panda")]
+    [InlineData("frog", PixelPetSpecies.Frog, "frog")]
+    [InlineData("penguin", PixelPetSpecies.Penguin, "penguin")]
+    [InlineData("UNICORN", PixelPetSpecies.Unicorn, "unicorn")]
+    [InlineData("hamster", PixelPetSpecies.Cat, "cat")]
     public void SpeciesParsingMapsKnownNamesAndFallsBackToCat(string? raw, PixelPetSpecies expected, string expectedKey)
     {
         Assert.Equal(expected, PixelPetRules.ParseSpecies(raw));
@@ -79,8 +84,9 @@ public sealed class PixelPetTests
     public void EverySpeciesHasAValidUniqueFixtureAndAlignedFace()
     {
         Assert.Equal(20, PixelPetRules.GridSize);
-        Assert.Equal(5, PixelPetArt.All.Count);
+        Assert.Equal(10, PixelPetArt.All.Count);
         var seen = new HashSet<string>();
+        var palettes = new HashSet<(uint, uint, uint)>();
         foreach (var design in PixelPetArt.All)
         {
             Assert.Equal(PixelPetRules.GridSize, design.Rows.Length);
@@ -97,6 +103,8 @@ public sealed class PixelPetTests
             Assert.All(face.CheekColumns, x => Assert.InRange(x, 0, PixelPetRules.GridSize - 1));
             Assert.All(face.CheekColumns, x => Assert.True(design.Rows[face.CheekRow][x] is 'b' or 's', $"{design.Species} cheek is off the body"));
             Assert.NotEqual(design.BodyColor, design.ShadeColor);
+            Assert.True(palettes.Add((design.BodyColor, design.ShadeColor, design.AccentColor)),
+                $"{design.Species} reuses another species palette");
         }
         Assert.True(PixelPetArt.Get(PixelPetSpecies.Dragon).Species == PixelPetSpecies.Dragon);
         Assert.Equal(PixelPetSpecies.Cat, PixelPetArt.Get((PixelPetSpecies)99).Species);
@@ -139,6 +147,11 @@ public sealed class PixelPetTests
     [InlineData(PixelPetSpecies.Fox, PixelPetActivity.Hop)]
     [InlineData(PixelPetSpecies.Bunny, PixelPetActivity.Hop)]
     [InlineData(PixelPetSpecies.Owl, PixelPetActivity.Hoot)]
+    [InlineData(PixelPetSpecies.Puppy, PixelPetActivity.Ball)]
+    [InlineData(PixelPetSpecies.Panda, PixelPetActivity.Bamboo)]
+    [InlineData(PixelPetSpecies.Frog, PixelPetActivity.Fly)]
+    [InlineData(PixelPetSpecies.Penguin, PixelPetActivity.Slide)]
+    [InlineData(PixelPetSpecies.Unicorn, PixelPetActivity.Sparkle)]
     public void EachSpeciesPicksItsPrimaryActivityAtTheStartOfACycle(PixelPetSpecies species, PixelPetActivity expected)
     {
         Assert.Equal(expected, PixelPetRules.SelectActivity(species, PixelPetMood.Idle, 0.2, reduceMotion: false));
