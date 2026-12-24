@@ -39,7 +39,7 @@ public readonly record struct PixelPetInput(
 
 public static class PixelPetRules
 {
-    public const int GridSize = 16;
+    public const int GridSize = 20;
     public const double FrameIntervalSeconds = 1.0 / 12.0;
     public const double TimerDoneSeconds = 6.0;
     public const double PetReactionSeconds = 1.0;
@@ -59,6 +59,12 @@ public static class PixelPetRules
     }
 
     public static bool UsesStaticFrame(bool reduceMotion) => reduceMotion;
+
+    public static int GetCellSize(double boxSize)
+    {
+        if (!double.IsFinite(boxSize) || boxSize <= 0) return 1;
+        return Math.Max(1, (int)Math.Floor(boxSize / GridSize));
+    }
 
     public static bool ShouldAnimate(bool isLoaded, bool isVisible, bool hostVisible, bool reduceMotion) =>
         isLoaded && isVisible && hostVisible && !reduceMotion;

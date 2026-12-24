@@ -19,7 +19,7 @@ public sealed class PixelPet : FrameworkElement
         DependencyProperty.Register(nameof(Species), typeof(PixelPetSpecies), typeof(PixelPet),
             new FrameworkPropertyMetadata(PixelPetSpecies.Cat, FrameworkPropertyMetadataOptions.AffectsRender, OnVisualPropertyChanged));
 
-    private sealed record SpeciesBrushes(Brush Body, Brush Shade, Brush Accent);
+    private sealed record SpeciesBrushes(Brush Body, Brush Shade, Brush Accent, Brush Wing, Brush Horn);
 
     private static readonly Brush OutlineBrush = FrozenBrush(0x3A, 0x25, 0x28);
     private static readonly Brush PinkBrush = FrozenBrush(0xFF, 0x8F, 0xA8);
@@ -111,7 +111,9 @@ public sealed class PixelPet : FrameworkElement
             map[design.Species] = new SpeciesBrushes(
                 FrozenBrush(design.BodyColor),
                 FrozenBrush(design.ShadeColor),
-                FrozenBrush(design.AccentColor));
+                FrozenBrush(design.AccentColor),
+                FrozenBrush(design.WingColor != 0 ? design.WingColor : design.AccentColor),
+                FrozenBrush(design.HornColor != 0 ? design.HornColor : design.AccentColor));
         return map;
     }
 
@@ -234,12 +236,6 @@ public sealed class PixelPet : FrameworkElement
         double height = ActualHeight;
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
 
-        drawingContext.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, width, height));
-
-        double drawnSize = Math.Min(width, height);
-        double pixel = drawnSize / PixelPetRules.GridSize;
-        double originX = (width - drawnSize) / 2.0;
-        double originY = (height - drawnSize) / 2.0;
         double now = Now;
         bool reduce = PixelPetRules.UsesStaticFrame(AnimationConfig.ReduceMotion);
         bool timerDone = !reduce && now < _timerDoneUntil;
@@ -247,11 +243,32 @@ public sealed class PixelPet : FrameworkElement
         bool trick = !reduce && now < _trickUntil;
         bool waving = !reduce && now < _waveUntil;
         PixelPetMood mood = timerDone || petting || trick ? PixelPetMood.Happy : Mood;
-        var design = PixelPetArt.Get(Species);
-        var brushes = Palettes.TryGetValue(Species, out var palette) ? palette : Palettes[PixelPetSpecies.Cat];
         PixelPetActivity activity = petting || trick || timerDone
             ? PixelPetActivity.None
             : PixelPetRules.SelectActivity(Species, Mood, now, reduce);
+        double trickElapsed = trick ? PixelPetRules.TrickSeconds - (_trickUntil - now) : 0;
+        RenderFrame(drawingContext, Species, width, height, now, reduce, mood, activity, waving, petting, trick, timerDone, trickElapsed);
+    }
+
+    internal static void RenderPreview(DrawingContext drawingContext, PixelPetSpecies species, double width, double height,
+        double now, bool reduceMotion, PixelPetMood mood, PixelPetActivity activity,
+        bool waving = false, bool petting = false, bool trick = false, bool timerDone = false, double trickElapsed = 0) =>
+        RenderFrame(drawingContext, species, width, height, now, reduceMotion, mood, activity, waving, petting, trick, timerDone, trickElapsed);
+
+    private static void RenderFrame(DrawingContext drawingContext, PixelPetSpecies species, double width, double height,
+        double now, bool reduce, PixelPetMood mood, PixelPetActivity activity,
+        bool waving, bool petting, bool trick, bool timerDone, double trickElapsed)
+    {
+        drawingContext.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, width, height));
+
+        double drawnSize = Math.Min(width, height);
+        int cell = PixelPetRules.GetCellSize(drawnSize);
+        double pixel = cell;
+        double gridSize = cell * PixelPetRules.GridSize;
+        double originX = Math.Floor((width - gridSize) / 2.0);
+        double originY = Math.Floor((height - gridSize) / 2.0);
+        var design = PixelPetArt.Get(species);
+        var brushes = Palettes.TryGetValue(species, out var palette) ? palette : Palettes[PixelPetSpecies.Cat];
 
         int shift = mood == PixelPetMood.Nap ? 1 : 0;
         if (mood == PixelPetMood.Playing && !reduce)
@@ -264,8 +281,7 @@ public sealed class PixelPet : FrameworkElement
         }
         if (trick)
         {
-            double elapsed = PixelPetRules.TrickSeconds - (_trickUntil - now);
-            shift += PixelPetRules.GetHopPixels(elapsed, PixelPetRules.TrickSeconds);
+            shift += PixelPetRules.GetHopPixels(trickElapsed, PixelPetRules.TrickSeconds);
         }
         if (petting && !trick)
         {
@@ -277,24 +293,24 @@ public sealed class PixelPet : FrameworkElement
 
         if (waving)
         {
-            if (Species == PixelPetSpecies.Cat)
+            if (species == PixelPetSpecies.Cat)
             {
                 int waveOffset = ((int)(now * 6.0) % 2 == 0) ? 0 : -1;
-                DrawPixel(drawingContext, 14, 4 + waveOffset, OutlineBrush, originX, originY, pixel);
-                DrawPixel(drawingContext, 14, 5 + waveOffset, brushes.Body, originX, originY, pixel);
-                DrawPixel(drawingContext, 14, 6 + waveOffset, brushes.Body, originX, originY, pixel);
-                DrawPixel(drawingContext, 13, 6 + waveOffset, OutlineBrush, originX, originY, pixel);
+                DrawPixel(drawingContext, 17, 8 + waveOffset, OutlineBrush, originX, originY, pixel);
+                DrawPixel(drawingContext, 17, 9 + waveOffset, brushes.Body, originX, originY, pixel);
+                DrawPixel(drawingContext, 17, 10 + waveOffset, brushes.Body, originX, originY, pixel);
+                DrawPixel(drawingContext, 16, 10 + waveOffset, OutlineBrush, originX, originY, pixel);
             }
             else
             {
-                DrawSparkle(drawingContext, 14, 3, 0, SparkleBrush, originX, originY, pixel);
+                DrawSparkle(drawingContext, 17, 3, 0, SparkleBrush, originX, originY, pixel);
             }
         }
 
         if (mood == PixelPetMood.Nap)
         {
             int zShift = reduce ? 0 : (int)(now * 2.0) % 2;
-            DrawZ(drawingContext, 12, 0 + zShift, ZBrush, originX, originY, pixel);
+            DrawZ(drawingContext, 16, 1 + zShift, ZBrush, originX, originY, pixel);
         }
 
         switch (activity)
@@ -312,14 +328,14 @@ public sealed class PixelPet : FrameworkElement
 
         if (petting || trick)
         {
-            DrawHeart(drawingContext, 11, 0, HeartBrush, originX, originY, pixel);
+            DrawHeart(drawingContext, 16, 0, HeartBrush, originX, originY, pixel);
         }
 
         if (trick)
         {
             int phase = (int)(now * 6.0) % 3;
             DrawSparkle(drawingContext, 2, 2, phase == 0 ? 1 : 0, SparkleBrush, originX, originY, pixel);
-            DrawSparkle(drawingContext, 13, 2, phase == 1 ? 1 : 0, SparkleBrush, originX, originY, pixel);
+            DrawSparkle(drawingContext, 17, 2, phase == 1 ? 1 : 0, SparkleBrush, originX, originY, pixel);
             DrawSparkle(drawingContext, 2, 9, phase == 2 ? 1 : 0, SparkleBrush, originX, originY, pixel);
         }
 
@@ -327,7 +343,7 @@ public sealed class PixelPet : FrameworkElement
         {
             int phase = (int)(now * 6.0) % 3;
             DrawSparkle(drawingContext, 1, 1, phase == 0 ? 1 : 0, SparkleBrush, originX, originY, pixel);
-            DrawSparkle(drawingContext, 14, 2, phase == 1 ? 1 : 0, SparkleBrush, originX, originY, pixel);
+            DrawSparkle(drawingContext, 16, 2, phase == 1 ? 1 : 0, SparkleBrush, originX, originY, pixel);
             DrawSparkle(drawingContext, 2, 5, phase == 2 ? 1 : 0, SparkleBrush, originX, originY, pixel);
         }
     }
@@ -345,7 +361,9 @@ public sealed class PixelPet : FrameworkElement
                     '#' => OutlineBrush,
                     'b' => brushes.Body,
                     's' => brushes.Shade,
-                    'y' => brushes.Accent,
+                    'w' => brushes.Wing,
+                    'h' => brushes.Horn,
+                    'a' => brushes.Accent,
                     'p' => PinkBrush,
                     _ => null
                 };
@@ -416,8 +434,8 @@ public sealed class PixelPet : FrameworkElement
 
     private static void DrawButterfly(DrawingContext dc, double now, double ox, double oy, double pixel)
     {
-        int bx = 11 + (int)Math.Round(Math.Sin(now * 3.1) * 1.6);
-        int by = 1 + (int)Math.Round(Math.Cos(now *2.3));
+        int bx = 13 + (int)Math.Round(Math.Sin(now * 3.1) * 2.0);
+        int by = 2 + (int)Math.Round(Math.Cos(now * 2.3));
         bool open = ((int)(now * 12.0) & 1) == 0;
         Brush wing = open ? PinkBrush : SparkleBrush;
         DrawPixel(dc, bx, by, wing, ox, oy, pixel);
@@ -442,7 +460,7 @@ public sealed class PixelPet : FrameworkElement
     {
         double phase = now % PixelPetRules.ActivityCycleSeconds;
         int rise = Math.Clamp((int)(phase / PixelPetRules.ActivitySeconds * 3.0), 0, 3);
-        int nx = 12;
+        int nx = 16;
         int ny = Math.Max(0, 3 - rise);
         DrawPixel(dc, nx, ny + 3, SparkleBrush, ox, oy, pixel);
         DrawPixel(dc, nx + 1, ny + 3, SparkleBrush, ox, oy, pixel);

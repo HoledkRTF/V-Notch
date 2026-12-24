@@ -78,24 +78,59 @@ public sealed class PixelPetTests
     [Fact]
     public void EverySpeciesHasAValidUniqueFixtureAndAlignedFace()
     {
+        Assert.Equal(20, PixelPetRules.GridSize);
         Assert.Equal(5, PixelPetArt.All.Count);
         var seen = new HashSet<string>();
         foreach (var design in PixelPetArt.All)
         {
             Assert.Equal(PixelPetRules.GridSize, design.Rows.Length);
             Assert.All(design.Rows, row => Assert.Equal(PixelPetRules.GridSize, row.Length));
-            Assert.All(design.Rows, row => Assert.All(row, c => Assert.Contains(c, ".#bsyp")));
+            Assert.All(design.Rows, row => Assert.All(row, c => Assert.Contains(c, ".#bswhap")));
             Assert.True(seen.Add(string.Join("\n", design.Rows)), $"{design.Species} sprite is duplicated");
             var face = design.Face;
-            Assert.True(design.Rows[face.EyeTopY][face.EyeLeftX] is 'b' or 's' or 'y', $"{design.Species} left eye is off the body");
-            Assert.True(design.Rows[face.EyeTopY][face.EyeRightX] is 'b' or 's' or 'y', $"{design.Species} right eye is off the body");
-            Assert.True(design.Rows[face.MouthY][face.MouthX] is 'b' or 's' or 'y', $"{design.Species} mouth is off the body");
-            Assert.True(design.Rows[face.MouthY][face.MouthX + 1] is 'b' or 's' or 'y', $"{design.Species} mouth is off the body");
+            Assert.True(design.Rows[face.EyeTopY][face.EyeLeftX] is 'b' or 's', $"{design.Species} left eye is off the body");
+            Assert.True(design.Rows[face.EyeTopY][face.EyeRightX] is 'b' or 's', $"{design.Species} right eye is off the body");
+            Assert.True(design.Rows[face.EyeTopY + 1][face.EyeLeftX] is 'b' or 's', $"{design.Species} left eye is off the body");
+            Assert.True(design.Rows[face.EyeTopY + 1][face.EyeRightX] is 'b' or 's', $"{design.Species} right eye is off the body");
+            Assert.True(design.Rows[face.MouthY][face.MouthX] is 'b' or 's', $"{design.Species} mouth is off the body");
+            Assert.True(design.Rows[face.MouthY][face.MouthX + 1] is 'b' or 's', $"{design.Species} mouth is off the body");
             Assert.All(face.CheekColumns, x => Assert.InRange(x, 0, PixelPetRules.GridSize - 1));
+            Assert.All(face.CheekColumns, x => Assert.True(design.Rows[face.CheekRow][x] is 'b' or 's', $"{design.Species} cheek is off the body"));
             Assert.NotEqual(design.BodyColor, design.ShadeColor);
         }
         Assert.True(PixelPetArt.Get(PixelPetSpecies.Dragon).Species == PixelPetSpecies.Dragon);
         Assert.Equal(PixelPetSpecies.Cat, PixelPetArt.Get((PixelPetSpecies)99).Species);
+    }
+
+    [Fact]
+    public void DragonSpriteHasWingsHornsSpikesAndTail()
+    {
+        var dragon = PixelPetArt.Get(PixelPetSpecies.Dragon);
+        int Wings() => dragon.Rows.Sum(row => row.Count(c => c == 'w'));
+        int Horns() => dragon.Rows.Sum(row => row.Count(c => c == 'h'));
+        Assert.True(Wings() >= 20, $"Dragon needs spread wings, found {Wings()} wing cells");
+        Assert.True(Horns() >= 6, $"Dragon needs horns and back spikes, found {Horns()} horn cells");
+        Assert.True(dragon.Rows[0].Count(c => c == '#') >= 2, "Dragon needs two horn tips at the top row");
+        bool tail = false;
+        for (int y = 13; y <= 15 && !tail; y++)
+            for (int x = 0; x <= 3; x++)
+                if (dragon.Rows[y][x] is 'b' or 'h' or '#') tail = true;
+        Assert.True(tail, "Dragon needs a tail on the left side");
+        Assert.NotEqual(0u, dragon.WingColor);
+        Assert.NotEqual(0u, dragon.HornColor);
+        Assert.NotEqual(dragon.WingColor, dragon.BodyColor);
+    }
+
+    [Fact]
+    public void TwentyGridScalesInWholeCells()
+    {
+        Assert.Equal(1, PixelPetRules.GetCellSize(20));
+        Assert.Equal(1, PixelPetRules.GetCellSize(22));
+        Assert.Equal(1, PixelPetRules.GetCellSize(39.9));
+        Assert.Equal(2, PixelPetRules.GetCellSize(40));
+        Assert.Equal(3, PixelPetRules.GetCellSize(60));
+        Assert.Equal(1, PixelPetRules.GetCellSize(0));
+        Assert.Equal(1, PixelPetRules.GetCellSize(double.NaN));
     }
 
     [Theory]
