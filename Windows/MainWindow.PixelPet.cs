@@ -16,13 +16,28 @@ public partial class MainWindow
     private void ApplyPixelPetSettings()
     {
         var species = PixelPetRules.ParseSpecies(_settings.PixelPetSpecies);
+        bool reactToCursor = _settings.PixelPetReactToCursor;
+        bool sleepAtNight = _settings.PixelPetSleepAtNight;
         if (PixelPet != null)
         {
             PixelPet.Visibility = _settings.ShowPixelPet ? Visibility.Visible : Visibility.Collapsed;
             PixelPet.Species = species;
+            PixelPet.ReactToCursor = reactToCursor;
+            PixelPet.SleepAtNight = sleepAtNight;
         }
-        if (ExpandedPixelPet != null) ExpandedPixelPet.Species = species;
-        if (CompactPixelPet != null) CompactPixelPet.Species = species;
+        if (ExpandedPixelPet != null)
+        {
+            ExpandedPixelPet.Species = species;
+            ExpandedPixelPet.ReactToCursor = reactToCursor;
+            ExpandedPixelPet.SleepAtNight = sleepAtNight;
+        }
+        if (CompactPixelPet != null)
+        {
+            CompactPixelPet.Species = species;
+            CompactPixelPet.ReactToCursor = reactToCursor;
+            CompactPixelPet.SleepAtNight = sleepAtNight;
+        }
+        RefreshPixelPetTimerState();
         UpdatePixelPetState();
         UpdateExpandedPetVisibility();
     }
@@ -38,7 +53,8 @@ public partial class MainWindow
             IsCharging: _pixelPetCharging,
             IsLowBattery: _pixelPetLowBattery,
             TimerDone: false,
-            ReduceMotion: AnimationConfig.ReduceMotion);
+            ReduceMotion: AnimationConfig.ReduceMotion,
+            IsNight: _settings.PixelPetSleepAtNight && PixelPetRules.IsNightTime(DateTime.Now));
         return PixelPetRules.SelectMood(input);
     }
 
@@ -107,4 +123,12 @@ public partial class MainWindow
     private void NotifyPixelPetTimerEnded() => PixelPet?.NotifyTimerEnded();
 
     private void RefreshPixelPetMotionPreference() => PixelPet?.RefreshMotionPreference();
+
+    private void RefreshPixelPetTimerState()
+    {
+        bool running = _viewModel.Timer.IsRunning;
+        if (PixelPet != null) PixelPet.TimerRunning = running;
+        if (ExpandedPixelPet != null) ExpandedPixelPet.TimerRunning = running;
+        if (CompactPixelPet != null) CompactPixelPet.TimerRunning = running;
+    }
 }

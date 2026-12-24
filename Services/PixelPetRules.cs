@@ -45,7 +45,8 @@ public readonly record struct PixelPetInput(
     bool IsCharging,
     bool IsLowBattery,
     bool TimerDone,
-    bool ReduceMotion = false);
+    bool ReduceMotion = false,
+    bool IsNight = false);
 
 public static class PixelPetRules
 {
@@ -57,6 +58,9 @@ public static class PixelPetRules
     public const double ActivityCycleSeconds = 7.5;
     public const double ActivitySeconds = 1.8;
     public const double TrickSeconds = 1.2;
+    public const double BounceIntervalSeconds = 0.3;
+    public const int NightStartHour = 23;
+    public const int NightEndHour = 6;
 
     public static PixelPetMood SelectMood(PixelPetInput input)
     {
@@ -64,9 +68,16 @@ public static class PixelPetRules
         if (input.IsCharging) return PixelPetMood.Happy;
         if (input.IsLowBattery) return PixelPetMood.Sleepy;
         if (input.IsPlaying) return PixelPetMood.Playing;
+        if (input.IsNight) return PixelPetMood.Nap;
         if (input.HasMedia) return PixelPetMood.Nap;
         return PixelPetMood.Idle;
     }
+
+    public static bool IsNightTime(DateTime now) =>
+        now.Hour >= NightStartHour || now.Hour < NightEndHour;
+
+    public static PixelPetMood ApplyNightSleep(PixelPetMood mood, bool sleepAtNight, bool isNight) =>
+        sleepAtNight && isNight && mood == PixelPetMood.Idle ? PixelPetMood.Nap : mood;
 
     public static bool UsesStaticFrame(bool reduceMotion) => reduceMotion;
 
@@ -81,8 +92,42 @@ public static class PixelPetRules
 
     public static double GetBobOffsetPixels(PixelPetMood mood, double seconds, bool reduceMotion)
     {
-        if (reduceMotion || mood != PixelPetMood.Playing) return 0;
-        return Math.Round(Math.Sin(seconds * Math.PI * 2.0 / 1.2));
+        if (reduceMotion || mood != PixelPetMood.Playing || !double.IsFinite(seconds)) return 0;
+        return ((int)Math.Floor(seconds / BounceIntervalSeconds) & 1) == 0 ? 0 : -1;
+    }
+
+    public static int GetSpeciesMotionFrame(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0) return 0;
+        return (int)Math.Floor(seconds / BounceIntervalSeconds) & 1;
+    }
+
+    public static bool UsesSpeciesMotion(
+        PixelPetSpecies species,
+        PixelPetMood mood,
+        PixelPetActivity activity,
+        bool reduceMotion)
+    {
+        if (reduceMotion) return false;
+        if (mood is PixelPetMood.Nap or PixelPetMood.Sleepy) return false;
+        if (mood == PixelPetMood.Playing) return true;
+        return species switch
+        {
+            PixelPetSpecies.Dragon => activity == PixelPetActivity.Flame,
+            PixelPetSpecies.Cat => activity == PixelPetActivity.Butterfly,
+            PixelPetSpecies.Bunny => activity == PixelPetActivity.Hop,
+            PixelPetSpecies.Owl => activity == PixelPetActivity.Hoot,
+            _ => false
+        };
+    }
+
+    public static int GetLookOffset(double cursorX, double centerX, double cellSize)
+    {
+        if (!double.IsFinite(cursorX) || !double.IsFinite(centerX)) return 0;
+        double deadzone = double.IsFinite(cellSize) && cellSize > 0 ? cellSize : 1.0;
+        if (cursorX < centerX - deadzone) return -1;
+        if (cursorX > centerX + deadzone) return 1;
+        return 0;
     }
 
     public static PixelPetSpecies ParseSpecies(string? value) =>
@@ -120,9 +165,10 @@ public static class PixelPetRules
         PixelPetSpecies species,
         PixelPetMood mood,
         double seconds,
-        bool reduceMotion)
+        bool reduceMotion,
+        bool timerRunning = false)
     {
-        if (reduceMotion || !double.IsFinite(seconds) || seconds < 0) return PixelPetActivity.None;
+        if (reduceMotion || timerRunning || !double.IsFinite(seconds) || seconds < 0) return PixelPetActivity.None;
         if (mood is PixelPetMood.Nap or PixelPetMood.Sleepy) return PixelPetActivity.None;
         double phase = seconds % ActivityCycleSeconds;
         if (phase >= ActivitySeconds) return PixelPetActivity.None;

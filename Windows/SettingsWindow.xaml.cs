@@ -321,6 +321,8 @@ public partial class SettingsWindow : Window
         HideOnWindowedFullscreenCheck.IsChecked = _settings.HideOnWindowedFullscreen;
         IdleAutoHideCheck.IsChecked = _settings.EnableIdleAutoHide;
         ShowPixelPetCheck.IsChecked = _settings.ShowPixelPet;
+        PixelPetReactToCursorCheck.IsChecked = _settings.PixelPetReactToCursor;
+        PixelPetSleepAtNightCheck.IsChecked = _settings.PixelPetSleepAtNight;
         PopulatePixelPetSpeciesCombo();
         IdleAutoHideDelaySlider.Value = Math.Max(IdleAutoHideDelaySlider.Minimum, _settings.IdleAutoHideDelay / 1000.0);
         IdleAutoHideDelaySlider.IsEnabled = _settings.EnableIdleAutoHide;
@@ -610,6 +612,12 @@ public partial class SettingsWindow : Window
         PixelPetSpeciesLabel.Text = Loc.Get("settings.pixelPetSpecies");
         PixelPetSpeciesHint.Text = Loc.Get("settings.pixelPetSpecies.hint");
         PixelPetSpeciesKeywords.Text = Loc.Get("settings.pixelPetSpecies.keywords");
+        PixelPetReactToCursorCheck.Content = Loc.Get("settings.pixelPetReactToCursor");
+        PixelPetReactToCursorHint.Text = Loc.Get("settings.pixelPetReactToCursor.hint");
+        PixelPetReactToCursorKeywords.Text = Loc.Get("settings.pixelPetReactToCursor.keywords");
+        PixelPetSleepAtNightCheck.Content = Loc.Get("settings.pixelPetSleepAtNight");
+        PixelPetSleepAtNightHint.Text = Loc.Get("settings.pixelPetSleepAtNight.hint");
+        PixelPetSleepAtNightKeywords.Text = Loc.Get("settings.pixelPetSleepAtNight.keywords");
         PopulatePixelPetSpeciesCombo();
         IdleAutoHideDelaySlider.Label = Loc.Get("settings.idleAutoHideDelay");
         IdleAutoHideDelaySlider.Description = Loc.Get("settings.idleAutoHideDelay.hint");

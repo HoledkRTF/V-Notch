@@ -50,14 +50,82 @@ public sealed class PixelPetTests
         var settings = new NotchSettings();
         Assert.True(settings.ShowPixelPet);
         Assert.Equal("cat", settings.PixelPetSpecies);
+        Assert.True(settings.PixelPetReactToCursor);
+        Assert.True(settings.PixelPetSleepAtNight);
         var disabled = settings.Clone();
         disabled.ShowPixelPet = false;
         disabled.PixelPetSpecies = "dragon";
+        disabled.PixelPetReactToCursor = false;
+        disabled.PixelPetSleepAtNight = false;
         Assert.False(disabled.ShowPixelPet);
+        Assert.False(disabled.ValueEquals(settings));
         var restored = JsonSerializer.Deserialize<NotchSettings>(JsonSerializer.Serialize(disabled));
         Assert.NotNull(restored);
         Assert.False(restored.ShowPixelPet);
         Assert.Equal("dragon", restored.PixelPetSpecies);
+        Assert.False(restored.PixelPetReactToCursor);
+        Assert.False(restored.PixelPetSleepAtNight);
+    }
+
+    [Fact]
+    public void CursorLookPointsLeftRightOrCenterWithinOneCell()
+    {
+        Assert.Equal(-1, PixelPetRules.GetLookOffset(0, 10, 1));
+        Assert.Equal(-1, PixelPetRules.GetLookOffset(8.5, 10, 1));
+        Assert.Equal(0, PixelPetRules.GetLookOffset(10, 10, 1));
+        Assert.Equal(0, PixelPetRules.GetLookOffset(10.5, 10, 1));
+        Assert.Equal(1, PixelPetRules.GetLookOffset(11.5, 10, 1));
+        Assert.Equal(1, PixelPetRules.GetLookOffset(20, 10, 1));
+        Assert.Equal(0, PixelPetRules.GetLookOffset(double.NaN, 10, 1));
+        Assert.Equal(0, PixelPetRules.GetLookOffset(10, 10, 0));
+    }
+
+    [Fact]
+    public void NightSleepMakesIdlePetNapBetween23And06()
+    {
+        Assert.True(PixelPetRules.IsNightTime(new DateTime(2026, 1, 1, 23, 0, 0)));
+        Assert.True(PixelPetRules.IsNightTime(new DateTime(2026, 1, 1, 0, 30, 0)));
+        Assert.True(PixelPetRules.IsNightTime(new DateTime(2026, 1, 1, 5, 59, 0)));
+        Assert.False(PixelPetRules.IsNightTime(new DateTime(2026, 1, 1, 6, 0, 0)));
+        Assert.False(PixelPetRules.IsNightTime(new DateTime(2026, 1, 1, 14, 0, 0)));
+        var night = new PixelPetInput(false, false, false, false, false, false, IsNight: true);
+        Assert.Equal(PixelPetMood.Nap, PixelPetRules.SelectMood(night));
+        Assert.Equal(PixelPetMood.Idle, PixelPetRules.SelectMood(night with { IsNight = false }));
+        Assert.Equal(PixelPetMood.Playing, PixelPetRules.SelectMood(night with { HasMedia = true, IsPlaying = true }));
+        Assert.Equal(PixelPetMood.Happy, PixelPetRules.SelectMood(night with { IsCharging = true }));
+        Assert.Equal(PixelPetMood.Happy, PixelPetRules.SelectMood(night with { TimerDone = true }));
+        Assert.Equal(PixelPetMood.Nap, PixelPetRules.ApplyNightSleep(PixelPetMood.Idle, sleepAtNight: true, isNight: true));
+        Assert.Equal(PixelPetMood.Idle, PixelPetRules.ApplyNightSleep(PixelPetMood.Idle, sleepAtNight: false, isNight: true));
+        Assert.Equal(PixelPetMood.Playing, PixelPetRules.ApplyNightSleep(PixelPetMood.Playing, sleepAtNight: true, isNight: true));
+    }
+
+    [Fact]
+    public void TimerRunningStopsActivitiesUntilTheTimerStops()
+    {
+        Assert.Equal(PixelPetActivity.Flame, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Idle, 0.2, reduceMotion: false));
+        Assert.Equal(PixelPetActivity.None, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Idle, 0.2, reduceMotion: false, timerRunning: true));
+        Assert.Equal(PixelPetActivity.Flame, PixelPetRules.SelectActivity(PixelPetSpecies.Dragon, PixelPetMood.Idle, 0.2, reduceMotion: false, timerRunning: false));
+    }
+
+    [Fact]
+    public void ReduceMotionStopsSpeciesMotionAndBounceIsTwoFrames()
+    {
+        Assert.False(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Dragon, PixelPetMood.Playing, PixelPetActivity.None, reduceMotion: true));
+        Assert.False(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Cat, PixelPetMood.Nap, PixelPetActivity.None, reduceMotion: false));
+        Assert.False(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Cat, PixelPetMood.Sleepy, PixelPetActivity.None, reduceMotion: false));
+        Assert.True(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Dragon, PixelPetMood.Idle, PixelPetActivity.Flame, reduceMotion: false));
+        Assert.True(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Cat, PixelPetMood.Idle, PixelPetActivity.Butterfly, reduceMotion: false));
+        Assert.True(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Bunny, PixelPetMood.Idle, PixelPetActivity.Hop, reduceMotion: false));
+        Assert.True(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Owl, PixelPetMood.Idle, PixelPetActivity.Hoot, reduceMotion: false));
+        Assert.False(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Fox, PixelPetMood.Idle, PixelPetActivity.Butterfly, reduceMotion: false));
+        Assert.True(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Penguin, PixelPetMood.Playing, PixelPetActivity.None, reduceMotion: false));
+        Assert.False(PixelPetRules.UsesSpeciesMotion(PixelPetSpecies.Dragon, PixelPetMood.Idle, PixelPetActivity.None, reduceMotion: false));
+        Assert.Equal(0, PixelPetRules.GetBobOffsetPixels(PixelPetMood.Playing, 0.1, reduceMotion: false));
+        Assert.Equal(-1, PixelPetRules.GetBobOffsetPixels(PixelPetMood.Playing, 0.35, reduceMotion: false));
+        Assert.Equal(0, PixelPetRules.GetBobOffsetPixels(PixelPetMood.Playing, 0.65, reduceMotion: false));
+        Assert.Equal(0, PixelPetRules.GetBobOffsetPixels(PixelPetMood.Playing, 0.35, reduceMotion: true));
+        Assert.Equal(0, PixelPetRules.GetSpeciesMotionFrame(0.1));
+        Assert.Equal(1, PixelPetRules.GetSpeciesMotionFrame(0.35));
     }
 
     [Theory]

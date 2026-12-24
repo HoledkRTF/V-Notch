@@ -2258,6 +2258,18 @@
                                                            Style="{StaticResource SettingHintText}"
                                                            Margin="0,4,0,0" TextWrapping="Wrap"/>
                                                 <TextBlock x:Name="PixelPetSpeciesKeywords" Visibility="Collapsed"/>
+                                                <CheckBox x:Name="PixelPetReactToCursorCheck" x:Uid="pixelPetReactToCursor" Content="Look at the cursor" Margin="0,10,0,0"
+                                                          Checked="PixelPetOptionCheck_Changed" Unchecked="PixelPetOptionCheck_Changed"/>
+                                                <TextBlock x:Name="PixelPetReactToCursorHint" Text="Make the pet's eyes follow the mouse pointer."
+                                                           Style="{StaticResource SettingHintText}"
+                                                           Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="PixelPetReactToCursorKeywords" Visibility="Collapsed"/>
+                                                <CheckBox x:Name="PixelPetSleepAtNightCheck" x:Uid="pixelPetSleepAtNight" Content="Sleep at night" Margin="0,10,0,0"
+                                                          Checked="PixelPetOptionCheck_Changed" Unchecked="PixelPetOptionCheck_Changed"/>
+                                                <TextBlock x:Name="PixelPetSleepAtNightHint" Text="Nap between 23:00 and 06:00 when the pet is idle."
+                                                           Style="{StaticResource SettingHintText}"
+                                                           Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="PixelPetSleepAtNightKeywords" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
 

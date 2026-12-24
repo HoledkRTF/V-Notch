@@ -1017,6 +1017,8 @@ public sealed class SettingsWindowControlTests
     [InlineData("HideOnWindowedFullscreenCheck", nameof(NotchSettings.HideOnWindowedFullscreen))]
     [InlineData("IdleAutoHideCheck", nameof(NotchSettings.EnableIdleAutoHide))]
     [InlineData("ShowPixelPetCheck", nameof(NotchSettings.ShowPixelPet))]
+    [InlineData("PixelPetReactToCursorCheck", nameof(NotchSettings.PixelPetReactToCursor))]
+    [InlineData("PixelPetSleepAtNightCheck", nameof(NotchSettings.PixelPetSleepAtNight))]
     [InlineData("MusicNotifyCheck", nameof(NotchSettings.ShowMusicNotifications))]
     [InlineData("SystemNotifyCheck", nameof(NotchSettings.ShowSystemNotifications))]
     [InlineData("HideCameraCheck", nameof(NotchSettings.HideCamera))]
@@ -1062,6 +1064,8 @@ public sealed class SettingsWindowControlTests
             nameof(NotchSettings.HideOnWindowedFullscreen) => settings.HideOnWindowedFullscreen,
             nameof(NotchSettings.EnableIdleAutoHide) => settings.EnableIdleAutoHide,
             nameof(NotchSettings.ShowPixelPet) => settings.ShowPixelPet,
+            nameof(NotchSettings.PixelPetReactToCursor) => settings.PixelPetReactToCursor,
+            nameof(NotchSettings.PixelPetSleepAtNight) => settings.PixelPetSleepAtNight,
             nameof(NotchSettings.ShowMusicNotifications) => settings.ShowMusicNotifications,
             nameof(NotchSettings.ShowSystemNotifications) => settings.ShowSystemNotifications,
             nameof(NotchSettings.HideCamera) => settings.HideCamera,

@@ -450,6 +450,10 @@ pub struct NotchSettings {
     /// `"puppy"`, `"panda"`, `"frog"`, `"penguin"`, `"unicorn"`).
     #[serde(deserialize_with = "deserialize_null_default")]
     pub pixel_pet_species: String,
+    /// Point the pet's eyes toward the mouse cursor.
+    pub pixel_pet_react_to_cursor: bool,
+    /// Nap between 23:00 and 06:00 when the pet is idle.
+    pub pixel_pet_sleep_at_night: bool,
     /// Idle auto-hide delay in ms `[1, 60000]`.
     pub idle_auto_hide_delay: i32,
     /// Show music change notifications.
@@ -647,7 +651,7 @@ pub struct NotchSettings {
 impl Default for NotchSettings {
     #[allow(
         clippy::too_many_lines,
-        reason = "Flat 161-field NotchSettings::default() struct literal matching C# model"
+        reason = "Flat 163-field NotchSettings::default() struct literal matching C# model"
     )]
     fn default() -> Self {
         Self {
@@ -743,6 +747,8 @@ impl Default for NotchSettings {
             enable_idle_auto_hide: false,
             show_pixel_pet: true,
             pixel_pet_species: "cat".to_owned(),
+            pixel_pet_react_to_cursor: true,
+            pixel_pet_sleep_at_night: true,
             idle_auto_hide_delay: 5000,
             show_music_notifications: true,
             show_system_notifications: true,
@@ -1020,6 +1026,8 @@ impl NotchSettings {
             && self.enable_idle_auto_hide == o.enable_idle_auto_hide
             && self.show_pixel_pet == o.show_pixel_pet
             && self.pixel_pet_species == o.pixel_pet_species
+            && self.pixel_pet_react_to_cursor == o.pixel_pet_react_to_cursor
+            && self.pixel_pet_sleep_at_night == o.pixel_pet_sleep_at_night
             && self.idle_auto_hide_delay == o.idle_auto_hide_delay
             && self.show_music_notifications == o.show_music_notifications
             && self.show_system_notifications == o.show_system_notifications

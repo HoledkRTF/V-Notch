@@ -159,6 +159,8 @@ public partial class NotchSettings : IJsonOnDeserialized
     public bool EnableIdleAutoHide { get; set; } = false;
     public bool ShowPixelPet { get; set; } = true;
     public string PixelPetSpecies { get; set; } = "cat";
+    public bool PixelPetReactToCursor { get; set; } = true;
+    public bool PixelPetSleepAtNight { get; set; } = true;
     public int IdleAutoHideDelay { get; set; } = 5000;
 
     public bool ShowMusicNotifications { get; set; } = true;

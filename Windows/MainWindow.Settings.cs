@@ -302,7 +302,9 @@ public partial class MainWindow
         }
 
         if (oldSettings == null || oldSettings.ShowPixelPet != _settings.ShowPixelPet
-            || !string.Equals(oldSettings.PixelPetSpecies, _settings.PixelPetSpecies, StringComparison.Ordinal))
+            || !string.Equals(oldSettings.PixelPetSpecies, _settings.PixelPetSpecies, StringComparison.Ordinal)
+            || oldSettings.PixelPetReactToCursor != _settings.PixelPetReactToCursor
+            || oldSettings.PixelPetSleepAtNight != _settings.PixelPetSleepAtNight)
         {
             ApplyPixelPetSettings();
         }

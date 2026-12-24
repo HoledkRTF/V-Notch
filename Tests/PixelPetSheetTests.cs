@@ -28,18 +28,19 @@ public sealed class PixelPetSheetTests
     ];
 
     // Activity == null means the species' primary activity.
-    private static readonly (string Label, PixelPetMood Mood, PixelPetActivity? Activity, bool Waving, double Time)[] Columns =
+    private static readonly (string Label, PixelPetMood Mood, PixelPetActivity? Activity, bool Waving, bool Petting, double Time)[] Columns =
     [
-        ("Idle", PixelPetMood.Idle, PixelPetActivity.None, false, 0.1),
-        ("Playing", PixelPetMood.Playing, PixelPetActivity.None, false, 0.3),
-        ("Nap", PixelPetMood.Nap, PixelPetActivity.None, false, 0.1),
-        ("Happy", PixelPetMood.Happy, PixelPetActivity.None, false, 0.1),
-        ("Sleepy", PixelPetMood.Sleepy, PixelPetActivity.None, false, 0.1),
-        ("Wave", PixelPetMood.Idle, PixelPetActivity.None, true, 0.1),
-        ("Act A", PixelPetMood.Idle, null, false, 0.2),
-        ("Act B", PixelPetMood.Idle, null, false, 0.45),
-        ("Hop A", PixelPetMood.Idle, PixelPetActivity.Hop, false, 0.2),
-        ("Hop B", PixelPetMood.Idle, PixelPetActivity.Hop, false, 0.45)
+        ("Idle", PixelPetMood.Idle, PixelPetActivity.None, false, false, 0.1),
+        ("Playing", PixelPetMood.Playing, PixelPetActivity.None, false, false, 0.3),
+        ("Nap", PixelPetMood.Nap, PixelPetActivity.None, false, false, 0.1),
+        ("Happy", PixelPetMood.Happy, PixelPetActivity.None, false, false, 0.1),
+        ("Sleepy", PixelPetMood.Sleepy, PixelPetActivity.None, false, false, 0.1),
+        ("Wave", PixelPetMood.Idle, PixelPetActivity.None, true, false, 0.1),
+        ("Pet", PixelPetMood.Idle, PixelPetActivity.None, false, true, 0.1),
+        ("Act A", PixelPetMood.Idle, null, false, false, 0.2),
+        ("Act B", PixelPetMood.Idle, null, false, false, 0.45),
+        ("Hop A", PixelPetMood.Idle, PixelPetActivity.Hop, false, false, 0.2),
+        ("Hop B", PixelPetMood.Idle, PixelPetActivity.Hop, false, false, 0.45)
     ];
 
     [Fact]
@@ -94,7 +95,7 @@ public sealed class PixelPetSheetTests
                     dc.PushTransform(new TranslateTransform(x, y));
                     dc.PushTransform(new ScaleTransform(scale, scale));
                     PixelPet.RenderPreview(dc, species, PixelPetRules.GridSize, PixelPetRules.GridSize, column.Time,
-                        reduceMotion: false, column.Mood, activity, waving: column.Waving);
+                        reduceMotion: false, column.Mood, activity, waving: column.Waving, petting: column.Petting);
                     dc.Pop();
                     dc.Pop();
                 }

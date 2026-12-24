@@ -1057,6 +1057,11 @@ public partial class SettingsWindow
         if (!_isLoadingSettings) PushLivePreview();
     }
 
+    private void PixelPetOptionCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoadingSettings) PushLivePreview();
+    }
+
     private void PopulatePixelPetSpeciesCombo()
     {
         bool previous = _isLoadingSettings;

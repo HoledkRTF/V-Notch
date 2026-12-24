@@ -263,6 +263,11 @@ public partial class MainWindow : Window
         _viewModel.Media.PlayPauseToggled += OnViewModelPlayPauseToggled;
         MediaPlayback.BufferingChanged += value => MusicViz.IsBuffering = value;
         CountdownWidget.Attach(_viewModel.Timer);
+        _viewModel.Timer.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(VNotch.ViewModels.TimerViewModel.IsRunning))
+                RefreshPixelPetTimerState();
+        };
         CountdownWidget.Completed += (_, _) =>
         {
             WhiteNoiseService.OnTimerCompleted();

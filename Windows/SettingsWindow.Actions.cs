@@ -557,6 +557,8 @@ public partial class SettingsWindow
         snapshot.ShowPixelPet = ShowPixelPetCheck.IsChecked ?? true;
         snapshot.PixelPetSpecies = PixelPetRules.NormalizeSpecies(
             (PixelPetSpeciesCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? _settings.PixelPetSpecies);
+        snapshot.PixelPetReactToCursor = PixelPetReactToCursorCheck.IsChecked ?? true;
+        snapshot.PixelPetSleepAtNight = PixelPetSleepAtNightCheck.IsChecked ?? true;
         snapshot.IdleAutoHideDelay = Math.Max(100, (int)Math.Round(IdleAutoHideDelaySlider.Value * 1000));
         snapshot.ShowMusicNotifications = MusicNotifyCheck.IsChecked ?? true;
         snapshot.ShowSystemNotifications = SystemNotifyCheck.IsChecked ?? true;
