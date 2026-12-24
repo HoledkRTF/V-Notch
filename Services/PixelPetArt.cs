@@ -30,7 +30,7 @@ public static class PixelPetArt
 {
     // Cell roles: '#' outline, 'b' body, 's' shade/belly, 'w' wing, 'h' horn/spike, 'a' accent, 'p' pink.
     private static readonly PixelPetFace CatFace = new(6, 13, 8, 9, 11, 10, [4, 5, 14, 15]);
-    private static readonly PixelPetFace DragonFace = new(11, 14, 4, 15, 6, 5, [10, 17]);
+    private static readonly PixelPetFace DragonFace = new(6, 13, 4, 9, 9, 8, [5, 6, 13, 14]);
     private static readonly PixelPetFace FoxFace = new(6, 13, 8, 9, 11, 10, [5, 14]);
     private static readonly PixelPetFace BunnyFace = new(6, 13, 9, 9, 12, 11, [5, 14]);
     private static readonly PixelPetFace OwlFace = new(6, 13, 7, 9, 10, 9, []);
@@ -70,25 +70,25 @@ public static class PixelPetArt
     private static readonly PixelPetDesign Dragon = new(
         PixelPetSpecies.Dragon,
         [
-            ".........#h##h#.....",
-            "........#hh##hh#....",
-            ".#www#..#bbbbbb#....",
-            "#wwwaww#.#bbbbbbbb#.",
-            "#wwawww#.#bbbbbbbb#.",
-            "#wwawww#.#bbbbbbbba#",
-            "#wwwaww#.#bbbbbbbbb#",
-            ".#wwaww#.#bbbbbbbb#.",
-            "..#wwa#.#bbbbbbbb#..",
-            "..#wwa#bbbbbbbbbb#..",
-            "...#h##bbbbbbbbbbb#.",
-            "..#h##bbbbbbbbbbbb#.",
-            "..#h##bbssssssssbb#.",
-            ".#h##bbsssssssbb#...",
-            "#hb##bsssssssssb#...",
-            ".#bb##bsssssssb#....",
-            ".###############....",
-            "......#s#..#s#......",
-            "......###..###......",
+            "...##..........##...",
+            "...hh#........#hh...",
+            "....hh#......#hh....",
+            "....#hh######hh#....",
+            "..#w#bbbbbbbbbb#w#..",
+            ".#wwwbbbbbbbbbbwww#.",
+            ".#wwwbbbbbbbbbbwww#.",
+            "#w#wwbbbbbbbbbbww#w#",
+            "#w.wwbbssssssbbww.w#",
+            "##.##bssssssssb##.##",
+            "....############....",
+            "...#bbbbbbbbbbbb#...",
+            "#h##bbssssssssbb#...",
+            "#hbbbbssssssssbb#...",
+            ".#bbbbssssssssbb#...",
+            ".##.#bbssssssbb#....",
+            "....############....",
+            ".....#aa#..#aa#.....",
+            "....................",
             "...................."
         ],
         DragonFace,
