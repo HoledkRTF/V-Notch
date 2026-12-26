@@ -39,7 +39,8 @@ const TIMEOUT_YT_SUBTITLES: Duration = Duration::from_millis(2500);
 const WAVE_1_CONCURRENCY: usize = 10;
 const WAVE_2_DELAY: Duration = Duration::from_millis(120);
 const WORD_TIEBREAK_GRACE: Duration = Duration::from_millis(60);
-const DISK_CACHE_VERSION: u32 = 1;
+const FIT_TIEBREAK_GRACE: Duration = Duration::from_millis(900);
+const DISK_CACHE_VERSION: u32 = 2;
 const DISK_CACHE_MAX_ENTRIES: usize = 300;
 const DISK_CACHE_MAX_BYTES: u64 = 25 * 1024 * 1024;
 const DISK_CACHE_MAX_ENTRY_BYTES: u64 = 2 * 1024 * 1024;
@@ -666,6 +667,8 @@ struct ParallelRaceCoordinator<'a> {
     previewed: bool,
     word_deadline: Option<tokio::time::Instant>,
     word_grace_elapsed: bool,
+    fit_deadline: Option<tokio::time::Instant>,
+    fit_grace_elapsed: bool,
 }
 
 impl<'a> ParallelRaceCoordinator<'a> {
@@ -684,6 +687,8 @@ impl<'a> ParallelRaceCoordinator<'a> {
             previewed: false,
             word_deadline: None,
             word_grace_elapsed: false,
+            fit_deadline: None,
+            fit_grace_elapsed: false,
         }
     }
 
@@ -735,6 +740,13 @@ impl<'a> ParallelRaceCoordinator<'a> {
         {
             self.word_deadline = Some(tokio::time::Instant::now() + WORD_TIEBREAK_GRACE);
         }
+        if self.duration_known
+            && !self.fit_grace_elapsed
+            && self.fit_deadline.is_none()
+            && self.arb.best_confidence() == Some(LyricsMatchConfidence::Verified)
+        {
+            self.fit_deadline = Some(tokio::time::Instant::now() + FIT_TIEBREAK_GRACE);
+        }
         let grace_done = self.word_grace_elapsed
             || self
                 .word_deadline
@@ -743,13 +755,22 @@ impl<'a> ParallelRaceCoordinator<'a> {
     }
 
     fn can_finalize(&self, grace_done: bool) -> bool {
+        if self.duration_known
+            && !self.fit_grace_elapsed
+            && self.arb.best_confidence() == Some(LyricsMatchConfidence::Verified)
+        {
+            return false;
+        }
         self.arb
             .can_finalize_with_confidence(grace_done, self.duration_known)
     }
 
     fn best_is_preview_worthy(&self) -> bool {
         !self.duration_known
-            || self.arb.best_confidence() == Some(LyricsMatchConfidence::Verified)
+            || self
+                .arb
+                .best_confidence()
+                .is_some_and(|confidence| confidence >= LyricsMatchConfidence::Verified)
     }
 
     fn needs_more_providers(&self) -> bool {
@@ -760,7 +781,7 @@ impl<'a> ParallelRaceCoordinator<'a> {
             && self
                 .arb
                 .best_confidence()
-                .is_some_and(|confidence| confidence < LyricsMatchConfidence::Verified)
+                .is_some_and(|confidence| confidence < LyricsMatchConfidence::Exact)
     }
 
     fn maybe_emit_preview(&mut self, upgraded: bool) {
@@ -824,6 +845,7 @@ async fn step_parallel_race(
 ) -> bool {
     let (order, wave1_end, ctx, wave2_at) = wave_cfg;
     let grace_at = coord.word_deadline;
+    let fit_at = coord.fit_deadline;
     tokio::select! {
         res = set.join_next(), if !set.is_empty() => {
             if let Some(Ok((pos, p_idx, out))) = res {
@@ -835,6 +857,15 @@ async fn step_parallel_race(
             coord.word_grace_elapsed = true;
             coord.word_deadline = None;
             coord.can_finalize(true)
+        }
+        () = sleep_until_some(fit_at), if fit_at.is_some() => {
+            coord.fit_grace_elapsed = true;
+            coord.fit_deadline = None;
+            let grace_done = coord.word_grace_elapsed
+                || coord
+                    .word_deadline
+                    .is_some_and(|dl| tokio::time::Instant::now() >= dl);
+            coord.can_finalize(grace_done)
         }
         () = tokio::time::sleep_until(wave2_at), if !*wave2_spawned => {
             *wave2_spawned = true;
@@ -1145,6 +1176,56 @@ mod tests {
         assert_eq!(
             coordinator.arb.best_ref().map(|(tier, entry)| (tier, entry.provider.as_str())),
             Some((LyricsSyncTier::Line, "lrclib-verified"))
+        );
+    }
+
+    #[test]
+    fn verified_syllable_waits_briefly_for_closer_duration_line() {
+        let req = fetch_req("Duvet", "Bôa", "", 212);
+        let host = LyricsSessionHost::new(0, 4);
+        let key = build_cache_key(&req);
+        let verified_syllable = parse_lyrics(
+            b"[03:19.80]<03:19.80>end",
+            false,
+            LyricFormatKind::Lrc,
+        )
+        .unwrap();
+        let exact_line =
+            parse_lyrics(b"[03:24.50]end here", false, LyricFormatKind::Lrc).unwrap();
+        let mut coordinator = ParallelRaceCoordinator::new(&host, &key, &[16, 13], true);
+        assert!(!coordinator.handle_task_done(
+            0,
+            16,
+            word_hit("old-syllable", verified_syllable),
+        ));
+        assert_eq!(
+            coordinator.arb.best_confidence(),
+            Some(LyricsMatchConfidence::Verified)
+        );
+        assert!(!coordinator.can_finalize(false));
+        assert!(coordinator.needs_more_providers());
+        assert!(coordinator.fit_deadline.is_some());
+        assert!(coordinator.handle_task_done(
+            1,
+            13,
+            ProviderOutcome::Hit(ProviderHit {
+                tier: LyricsSyncTier::Line,
+                entry: LyricsCacheEntry {
+                    provider: "lrclib-near".to_owned(),
+                    lyrics: exact_line,
+                },
+            }),
+        ));
+        assert_eq!(
+            coordinator.arb.best_confidence(),
+            Some(LyricsMatchConfidence::Exact)
+        );
+        assert_eq!(
+            coordinator
+                .arb
+                .best_ref()
+                .map(|(tier, entry)| (tier, entry.provider.as_str())),
+            Some((LyricsSyncTier::Line, "lrclib-near"))
         );
     }
 

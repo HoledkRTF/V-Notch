@@ -1,6 +1,7 @@
 //! Pure stateless string normalization and scoring helpers shared by `CatalogParser`
 //! and Wave-4 media/lyrics modules.
 
+use std::borrow::Cow;
 use unicode_normalization::UnicodeNormalization;
 
 const TICKS_PER_SECOND: i64 = 10_000_000;
@@ -351,10 +352,14 @@ pub fn lyrics_normalize_for_matching(value: &str) -> String {
         return String::new();
     }
     let parenthetical_stripped = strip_parentheticals(value);
-    let stripped = strip_edition_dash_suffix(&parenthetical_stripped);
+    let stripped = strip_edition_dash_suffix(parenthetical_stripped.as_ref());
+    // ASCII text is unchanged by NFD/NFC and has no combining marks; skip those passes.
+    if stripped.is_ascii() {
+        return collapse_ascii_alnum(stripped.as_ref());
+    }
     let mut filtered = String::with_capacity(stripped.len());
     let mut needs_recomp = false;
-    for ch in stripped.nfd() {
+    for ch in stripped.as_ref().nfd() {
         if ch == 'đ' || ch == 'Đ' {
             filtered.push('d');
             continue;
@@ -376,13 +381,15 @@ pub fn lyrics_normalize_for_matching(value: &str) -> String {
 fn collapse_ascii_alnum(input: &str) -> String {
     let mut result = String::with_capacity(input.len());
     let mut pending_space = false;
-    for ch in input.chars() {
-        let c = ch.to_ascii_lowercase();
+    // Byte-wise pass: every non-ASCII byte is neither a lowercase ASCII letter
+    // nor a digit, so it acts as a separator, exactly like a non-ASCII char.
+    for &b in input.as_bytes() {
+        let c = b.to_ascii_lowercase();
         if c.is_ascii_lowercase() || c.is_ascii_digit() {
             if pending_space {
                 result.push(' ');
             }
-            result.push(c);
+            result.push(c as char);
             pending_space = false;
         } else {
             pending_space = !result.is_empty();
@@ -393,7 +400,7 @@ fn collapse_ascii_alnum(input: &str) -> String {
 
 /// Cuts a trailing ` - <edition>` suffix (e.g. `Song - Extended Spanish`)
 /// so dash-form editions normalize like parenthetical ones (`Song (Extended Spanish)`).
-fn strip_edition_dash_suffix(value: &str) -> String {
+fn strip_edition_dash_suffix(value: &str) -> Cow<'_, str> {
     const DASHES: [&str; 3] = [" - ", " \u{2013} ", " \u{2014} "];
     const EDITION_PREFIXES: [&str; 32] = [
         "live",
@@ -439,16 +446,16 @@ fn strip_edition_dash_suffix(value: &str) -> String {
                 })
             });
             if is_edition {
-                return value[..idx].trim_end().to_owned();
+                return Cow::Owned(value[..idx].trim_end().to_owned());
             }
         }
     }
-    value.to_owned()
+    Cow::Borrowed(value)
 }
 
-fn strip_parentheticals(value: &str) -> String {
+fn strip_parentheticals(value: &str) -> Cow<'_, str> {
     if !value.bytes().any(|b| b == b'(' || b == b'[') {
-        return value.to_owned();
+        return Cow::Borrowed(value);
     }
     let mut stripped = String::with_capacity(value.len());
     let mut rest = value;
@@ -465,7 +472,7 @@ fn strip_parentheticals(value: &str) -> String {
         stripped.push(ch);
         rest = &rest[ch.len_utf8()..];
     }
-    stripped
+    Cow::Owned(stripped)
 }
 
 #[inline]
@@ -810,14 +817,12 @@ pub fn score_netease_candidate(input: &NetEaseScoreInput<'_>) -> Option<i32> {
     // Check both ways: a candidate without the target's edition word (`Song` for
     // `Song - Live at Wembley`) would otherwise pass and now score as an exact
     // title match after dash editions normalize away.
-    if has_edition_mismatch(input.target_title, input.cand_title)
-        || has_edition_mismatch(input.cand_title, input.target_title)
-    {
+    if has_edition_mismatch(input.target_title, input.cand_title) {
         return None;
     }
     let delta_ms =
         compute_netease_duration_delta(input.target_duration_sec, input.cand_duration_ms)?;
-    let exact_title = match_netease_title(input.target_title, input.cand_title)?;
+    let exact_title = match_netease_title(input.target_title, input.target_artist, input.cand_title)?;
     let (artist_matched, exact_artist) =
         match_netease_artist(input.target_artist, input.cand_artists);
     if !artist_matched {
@@ -846,14 +851,16 @@ fn compute_netease_duration_delta(target_duration_sec: i32, cand_duration_ms: i3
     (delta_ms <= 3500).then_some(delta_ms)
 }
 
-fn match_netease_title(target_title: &str, cand_title: &str) -> Option<bool> {
+fn match_netease_title(target_title: &str, target_artist: &str, cand_title: &str) -> Option<bool> {
     let t_title_norm = lyrics_normalize_for_matching(target_title);
     let c_title_norm = lyrics_normalize_for_matching(cand_title);
+    let artist_norm = lyrics_normalize_for_matching(clean_artist_span(target_artist));
+    let artist_words: Vec<&str> = artist_norm.split(' ').filter(|w| !w.is_empty()).collect();
     let (exact, phrase) = if !t_title_norm.is_empty() && !c_title_norm.is_empty() {
         let exact = t_title_norm == c_title_norm;
         let phrase = exact
-            || contains_whole_phrase(&c_title_norm, &t_title_norm)
-            || contains_whole_phrase(&t_title_norm, &c_title_norm);
+            || title_contains_allowed(&c_title_norm, &t_title_norm, &artist_words)
+            || title_contains_allowed(&t_title_norm, &c_title_norm, &artist_words);
         (exact, phrase)
     } else {
         let tt = target_title.trim();
@@ -889,8 +896,8 @@ fn match_netease_artist(target_artist: &str, cand_artists: &str) -> (bool, bool)
                 exact = true;
                 break;
             }
-            if contains_whole_phrase(&seg_norm, &t_prim_norm)
-                || contains_whole_phrase(&t_prim_norm, &seg_norm)
+            if artist_contains_allowed(&seg_norm, &t_prim_norm)
+                || artist_contains_allowed(&t_prim_norm, &seg_norm)
             {
                 matched = true;
             }
@@ -902,6 +909,84 @@ fn match_netease_artist(target_artist: &str, cand_artists: &str) -> (bool, bool)
         }
     }
     (matched, exact)
+}
+
+fn phrase_extra_words<'a>(longer: &'a str, shorter: &str) -> Option<Vec<&'a str>> {
+    if shorter.is_empty() || !contains_whole_phrase(longer, shorter) {
+        return None;
+    }
+    let long_words: Vec<&str> = longer.split(' ').collect();
+    let short_words: Vec<&str> = shorter.split(' ').collect();
+    let start = long_words
+        .windows(short_words.len())
+        .position(|window| window == short_words.as_slice())?;
+    Some(
+        long_words
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index < start || *index >= start + short_words.len())
+            .map(|(_, word)| *word)
+            .collect(),
+    )
+}
+
+fn title_contains_allowed(longer: &str, shorter: &str, artist_words: &[&str]) -> bool {
+    // A title that only wraps another title is usually a different song (Part 2, ...).
+    const DENY: [&str; 11] = [
+        "part", "pt", "chapter", "ep", "vol", "act", "ii", "iii", "iv", "again", "reprise",
+    ];
+    const NOISE: [&str; 32] = [
+        "official", "video", "audio", "lyric", "lyrics", "visualizer", "mv", "music", "hd",
+        "4k", "topic", "explicit", "clean", "from", "soundtrack", "piano", "version", "live",
+        "remix", "mix", "edit", "extended", "acoustic", "instrumental", "slowed", "reverb",
+        "nightcore", "remaster", "remastered", "deluxe", "demo", "original",
+    ];
+    let long_words: Vec<&str> = longer.split(' ').collect();
+    let short_words: Vec<&str> = shorter.split(' ').collect();
+    let Some(start) = long_words
+        .windows(short_words.len())
+        .position(|window| window == short_words.as_slice())
+    else {
+        return false;
+    };
+    let is_pure_digits = |word: &str| {
+        !word.is_empty() && word.chars().all(|ch| ch.is_ascii_digit())
+    };
+    // A leading track number ("04. ", "1-04 ") is upload noise, not a different title.
+    let extra: Vec<(&str, bool)> = long_words[..start]
+        .iter()
+        .map(|word| (*word, true))
+        .chain(
+            long_words[start + short_words.len()..]
+                .iter()
+                .map(|word| (*word, false)),
+        )
+        .collect();
+    if extra.iter().any(|(word, leading)| {
+        let has_digit = word.chars().any(|ch| ch.is_ascii_digit());
+        (has_digit && !(*leading && is_pure_digits(word))) || DENY.contains(word)
+    }) {
+        return false;
+    }
+    // A one-word title must match exactly once edition tags are stripped; allow only
+    // harmless video/label/version words, a leading track number, or the track
+    // artist's name around it, never a second title word. (Some uploads put the
+    // artist in the title.)
+    shorter.contains(' ')
+        || extra.iter().all(|(word, leading)| {
+            (*leading && is_pure_digits(word))
+                || NOISE.contains(word)
+                || artist_words.contains(word)
+        })
+}
+
+fn artist_contains_allowed(longer: &str, shorter: &str) -> bool {
+    const DENY: [&str; 15] = [
+        "tribute", "cover", "covers", "karaoke", "parody", "fake", "not", "instrumental", "remix",
+        "mashup", "nightcore", "8d", "lofi", "slowed", "sped",
+    ];
+    phrase_extra_words(longer, shorter)
+        .is_some_and(|extra| !extra.iter().any(|word| DENY.contains(word)))
 }
 
 /// Returns `true` when `artist` is a generic browser/platform placeholder name.
@@ -942,10 +1027,33 @@ pub fn clean_artist_span(artist: &str) -> &str {
     }
 }
 
+/// Returns `true` when the first lyric line is a title header that names a
+/// different edition than `target_title` (for example, a KuGou record whose
+/// header says `Song (Live in London)` for a studio track).
+#[must_use]
+pub fn lyrics_header_has_edition_mismatch(target_title: &str, lyrics_text: &str) -> bool {
+    let Some(first) = lyrics_text.lines().map(str::trim).find(|line| !line.is_empty()) else {
+        return false;
+    };
+    let target_norm = lyrics_normalize_for_matching(target_title);
+    let first_norm = lyrics_normalize_for_matching(first);
+    if target_norm.is_empty() || !first_norm.starts_with(&target_norm) {
+        return false;
+    }
+    if first_norm.len() > target_norm.len()
+        && !first_norm.as_bytes()[target_norm.len()].is_ascii_whitespace()
+    {
+        return false;
+    }
+    has_edition_mismatch(target_title, first)
+}
+
 pub(crate) fn has_edition_mismatch(target_raw: &str, cand_raw: &str) -> bool {
-    const ASCII_KW: [&str; 21] = [
+    // `remaster`/`remastered` are left out: a remaster is the same song.
+    const ASCII_KW: [&str; 32] = [
         "live",
         "remix",
+        "mix",
         "cover",
         "acoustic",
         "piano",
@@ -959,6 +1067,16 @@ pub(crate) fn has_edition_mismatch(target_raw: &str, cand_raw: &str) -> bool {
         "bootleg",
         "edit",
         "extended",
+        "mashup",
+        "lofi",
+        "lo fi",
+        "lo-fi",
+        "8d",
+        "vip",
+        "flip",
+        "acapella",
+        "a cappella",
+        "reprise",
         "spanish",
         "english",
         "japanese",
@@ -966,14 +1084,20 @@ pub(crate) fn has_edition_mismatch(target_raw: &str, cand_raw: &str) -> bool {
         "french",
         "portuguese",
     ];
+    // A target that names its own mashup (an official title like
+    // "Song (I'm God x Demons Mashup)") must still match a candidate title
+    // that leaves the tag out.
+    const TARGET_ONLY_EXEMPT: [&str; 1] = ["mashup"];
     const CJK_KW: [&str; 7] = ["伴奏", "翻唱", "现场", "純音樂", "纯音乐", "DJ版", "慢摇"];
     for kw in ASCII_KW {
-        if contains_ascii_word_icase(cand_raw, kw) && !contains_ascii_word_icase(target_raw, kw) {
+        let t_has = contains_ascii_word_icase(target_raw, kw);
+        let c_has = contains_ascii_word_icase(cand_raw, kw);
+        if t_has != c_has && (c_has || !TARGET_ONLY_EXEMPT.contains(&kw)) {
             return true;
         }
     }
     for kw in CJK_KW {
-        if contains_icase_ascii(cand_raw, kw) && !contains_icase_ascii(target_raw, kw) {
+        if contains_icase_ascii(cand_raw, kw) != contains_icase_ascii(target_raw, kw) {
             return true;
         }
     }
@@ -1050,5 +1174,182 @@ mod tests {
             lyrics_normalize_for_matching("Song - Part 2"),
             "song part 2"
         );
+    }
+
+    fn lyrics_score(target_title: &str, target_artist: &str, cand_title: &str, cand_artists: &str) -> Option<i32> {
+        score_netease_candidate(&NetEaseScoreInput {
+            target_title,
+            target_artist,
+            target_duration_sec: 200,
+            cand_title,
+            cand_artists,
+            cand_duration_ms: 200_000,
+        })
+    }
+
+    #[test]
+    fn lyrics_matching_rejects_wrong_version_wrong_song_and_wrong_artist() {
+        // Wrong versions that used to normalize to the same base title.
+        for title in [
+            "Song (Mashup)",
+            "Song (Club Mix)",
+            "Song (Lo-Fi)",
+            "Song (8D Audio)",
+            "Song (A Cappella)",
+            "Song (Reprise)",
+        ] {
+            assert_eq!(lyrics_score("Song", "Artist", title, "Artist"), None, "{title}");
+        }
+        // Extended titles name a different song, not an alternate upload.
+        for title in ["Song Part 2", "Song 2", "Song Again"] {
+            assert_eq!(lyrics_score("Song", "Artist", title, "Artist"), None, "{title}");
+        }
+        assert_eq!(lyrics_score("One", "Artist", "One More Time", "Artist"), None);
+        // A tribute or "not" artist is not the requested artist.
+        for artist in ["Stick Tribute", "Not Stick", "Stick Karaoke"] {
+            assert_eq!(lyrics_score("Song", "Stick", "Song", artist), None, "{artist}");
+        }
+        assert_eq!(lyrics_score("Midnight City", "M83", "Midnight City - Live", "M83"), None);
+        // A remaster is the same song in both directions.
+        assert!(lyrics_score("Song (Remastered 2011)", "Artist", "Song", "Artist").is_some());
+        assert!(lyrics_score("Song", "Artist", "Song (Remastered 2011)", "Artist").is_some());
+    }
+
+    #[test]
+    fn lyrics_matching_keeps_more_real_log_tracks() {
+        // Real tracks from lyrics-diag.log with upload/version words around the title.
+        for (title, artist, cand_title) in [
+            ("WEIRDO", "Faouzia", "Faouzia - WEIRDO (Official Audio)"),
+            ("VHS", "Mattyeux", "Mattyeux - VHS"),
+            ("CENTERSTAGE", "Don Toliver", "Don Toliver - CENTERSTAGE"),
+            (
+                "Constellations (Piano Version",
+                "Jade LeMac",
+                "Constellations (Piano Version)",
+            ),
+            (
+                "Constellations (Piano Version",
+                "Jade LeMac",
+                "Constellations - Piano Version",
+            ),
+        ] {
+            assert!(
+                lyrics_score(title, artist, cand_title, artist).is_some(),
+                "{title} / {cand_title}"
+            );
+        }
+        // A leading track number is upload noise.
+        for (title, artist, cand_title) in [
+            ("WORLD$TAR MONEY", "joji", "1-04 WORLD$TAR MONEY"),
+            ("Red Dress", "Red Velvet", "04. Red Dress"),
+            ("Kiss - Forever", "KISS", "492. KISS - Forever"),
+        ] {
+            assert!(
+                lyrics_score(title, artist, cand_title, artist).is_some(),
+                "{title} / {cand_title}"
+            );
+        }
+        // A live instrumental and a numbered sequel are still different.
+        assert_eq!(
+            lyrics_score("PORCELAIN", "Faouzia", "Porcelain (Live Instrumental)", "Faouzia"),
+            None
+        );
+        assert_eq!(lyrics_score("Song", "Artist", "Song 2", "Artist"), None);
+        assert_eq!(lyrics_score("Song", "Artist", "Song Part 2", "Artist"), None);
+    }
+
+    #[test]
+    fn lyrics_header_rejects_different_edition() {
+        // The saved KuGou record for the studio track had a live header.
+        assert!(lyrics_header_has_edition_mismatch(
+            "Drag Path",
+            "Drag Path (Live in London) - twenty one pilots\nLyrics by：Tyler Joseph/Paul Meaney\nWhen I see the devil's eyes"
+        ));
+        assert!(!lyrics_header_has_edition_mismatch(
+            "Drag Path",
+            "Drag Path - Twenty One Pilots\nWhen I see the devil's eyes"
+        ));
+        // A lyric body line is not a title header.
+        assert!(!lyrics_header_has_edition_mismatch(
+            "Drag Path",
+            "When I see the devil's eyes\nI'll look away and smile wide"
+        ));
+        // A title that already says live is not a mismatch.
+        assert!(!lyrics_header_has_edition_mismatch(
+            "Live Forever",
+            "Live Forever\nMaybe I don't really want to know"
+        ));
+    }
+
+    #[test]
+    fn lyrics_matching_keeps_drag_path_official_video() {
+        // Real YouTube upload title and a clean LRCLIB title for the same song.
+        let full = "Twenty One Pilots - Drag Path (Official Video)";
+        for (target_title, cand_title) in [
+            (full, "Drag Path"),
+            (full, full),
+            ("Drag Path", full),
+            ("Drag Path", "Drag Path (Official Video)"),
+        ] {
+            assert!(
+                lyrics_score(target_title, "Twenty One Pilots", cand_title, "Twenty One Pilots")
+                    .is_some(),
+                "{target_title} / {cand_title}"
+            );
+        }
+        assert_eq!(
+            lyrics_score("Drag Path", "Twenty One Pilots", "Drag Path", "Wrong Artist"),
+            None
+        );
+    }
+
+    #[test]
+    fn lyrics_matching_keeps_real_mashup_track() {
+        // Real track from lyrics-diag.log, matched against the LRCLIB record.
+        let title =
+            "I Smoked Away My Brain (I'm God x Demons Mashup)  ft. Imogen Heap, Clams Casino";
+        let real = |cand_title: &str, cand_duration_ms: i32| {
+            score_netease_candidate(&NetEaseScoreInput {
+                target_title: title,
+                target_artist: "A$AP Rocky",
+                target_duration_sec: 192,
+                cand_title,
+                cand_artists: "A$AP Rocky",
+                cand_duration_ms,
+            })
+        };
+        assert!(
+            real(
+                "I Smoked Away My Brain (I'm God x Demons Mashup) ft. Imogen Heap, Clams Casino",
+                192_000,
+            )
+            .is_some()
+        );
+        // A provider that drops the "Mashup" tag still matches the same song.
+        assert!(real("I Smoked Away My Brain", 190_000).is_some());
+        // The same title from a remastered reissue still matches.
+        assert!(real("I Smoked Away My Brain (Remastered 2011)", 192_000).is_some());
+    }
+
+    #[test]
+    fn lyrics_matching_keeps_same_song_with_upload_noise() {
+        // Harmless upload/label words still match the same recording.
+        for (title, artist) in [
+            ("Song (Official Video)", "Artist"),
+            ("Midnight City - Official Audio", "M83"),
+            ("Midnight City", "M83 - Topic"),
+            ("Song", "Artist|Other Artist"),
+            ("Song", "Artist & Other Artist"),
+        ] {
+            let (target_title, target_artist) = if title.starts_with("Midnight") {
+                ("Midnight City", "M83")
+            } else {
+                ("Song", "Artist")
+            };
+            assert!(
+                lyrics_score(target_title, target_artist, title, artist).is_some(),
+                "{title} / {artist}"
+            );
+        }
     }
 }

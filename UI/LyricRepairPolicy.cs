@@ -46,10 +46,16 @@ internal static class LyricRepairPolicy
         return spanEndSec > 0 && spanEndSec < durationSec * 0.80;
     }
 
-    public static bool NeedsRepairForStudioDuration(IReadOnlyList<LyricLine> lines, int trackDurationSec, int studioDurationSec)
+    public static bool NeedsRepairForStudioDuration(
+        IReadOnlyList<LyricLine> lines,
+        int trackDurationSec,
+        int studioDurationSec,
+        bool hasCaptionMatch = false)
     {
         if (studioDurationSec <= 0 || lines.Count == 0) return false;
-        if (IsProtected(lines, trackDurationSec, out _)) return false;
+        bool studioDurationDiffers = trackDurationSec > 0 && Math.Abs(studioDurationSec - trackDurationSec) >= 5;
+        if (!studioDurationDiffers && IsProtected(lines, trackDurationSec, out _)) return false;
+        if (studioDurationDiffers && hasCaptionMatch) return false;
         return GradeFit(lines, studioDurationSec) != LyricsFitGrade.Verified;
     }
 

@@ -93,6 +93,10 @@ pub enum MediaEvent {
         capture_delay_ms: u64,
         /// Milliseconds between FFI request entry and first non-silent PCM sample (`0` if never audible).
         first_audible_delay_ms: u64,
+        /// Duration of the captured PCM that was aligned, in seconds.
+        captured_duration_sec: f64,
+        /// Unix time in milliseconds of the last captured PCM packet.
+        captured_end_unix_ms: u64,
         /// Failure reason when `ok` is false.
         reason: String,
     },

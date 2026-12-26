@@ -266,7 +266,9 @@ internal sealed class LyricsService : IDisposable
                 studioVideoId,
                 ReadUInt64(root, "capture_delay_ms", 0),
                 ReadUInt64(root, "first_audible_delay_ms", 0),
-                ReadDouble(root, "reference_duration_secs", 0.0)));
+                ReadDouble(root, "reference_duration_secs", 0.0),
+                ReadDouble(root, "captured_duration_sec", 0.0),
+                ReadUInt64(root, "captured_end_unix_ms", 0)));
             return;
         }
 
@@ -331,4 +333,6 @@ internal sealed record AudioAlignOutcome(
     string StudioVideoId = "",
     ulong CaptureDelayMs = 0,
     ulong FirstAudibleDelayMs = 0,
-    double ReferenceDurationSec = 0);
+    double ReferenceDurationSec = 0,
+    double CapturedDurationSec = 0,
+    ulong CapturedEndUnixMs = 0);

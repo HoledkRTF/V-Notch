@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use vnotch_core::VnCoreError;
 use vnotch_core::audio::dsp::decode_sample;
 use vnotch_core::audio::stream::LoopbackFormat;
 use vnotch_core::lyrics::audio_align::{
-    BandFeatures, align_audio_features, extract_band_features,
+    AlignmentMatch, BandFeatures, align_audio_features, extract_band_features,
 };
 use vnotch_core::lyrics::provider_scrapers::{LyricsLookupMeta, extract_ytm_search_video_id};
 
@@ -29,6 +29,9 @@ use crate::sys::m07::loopback::{LegacyCallbacks, start_loopback, stop_loopback};
 use crate::sys::m07::sfx::decode_media_foundation_pcm_raw;
 
 const CAPTURE_SECONDS: u64 = 30;
+/// Try to finish before the full capture with a stricter confidence gate.
+const EARLY_CHECK_SECONDS: [u64; 2] = [17, 23];
+const EARLY_MIN_CONFIDENCE: f32 = 0.75;
 const MAX_CAPTURE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_AUDIO_DOWNLOAD_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_PCM_BYTES: usize = 128 * 1024 * 1024;
@@ -86,8 +89,10 @@ fn compute_effective_intercept(
 struct CaptureBuffer {
     raw: Mutex<Vec<u8>>,
     started_at: std::time::Instant,
+    started_wall_unix_ms: u64,
     first_packet_delay_ms: Mutex<Option<u64>>,
     first_audible_delay_ms: Mutex<Option<u64>>,
+    last_packet_delay_ms: Mutex<u64>,
 }
 
 static CAPTURES: OnceLock<Mutex<HashMap<i64, Arc<CaptureBuffer>>>> = OnceLock::new();
@@ -112,6 +117,7 @@ unsafe extern "system" fn capture_on_data(context: i64, data: *const u8, len: i3
     };
     let bytes = unsafe { std::slice::from_raw_parts(data, usize::try_from(len).unwrap_or(0)) };
     let elapsed_ms = u64::try_from(buffer.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+    *buffer.last_packet_delay_ms.lock() = elapsed_ms;
     {
         let mut first = buffer.first_packet_delay_ms.lock();
         if first.is_none() {
@@ -140,6 +146,9 @@ pub(crate) fn start_audio_align_async(
     req_json: &[u8],
 ) -> Result<u64, VnCoreError> {
     let started_at = std::time::Instant::now();
+    let started_wall_unix_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     let req: AudioAlignRequest = serde_json::from_slice(req_json)
         .map_err(|_| VnCoreError::InvalidArg("invalid audio align request JSON"))?;
     if req.video_id.trim().is_empty() {
@@ -149,7 +158,7 @@ pub(crate) fn start_audio_align_async(
     let queue = Arc::clone(host.queue());
     let rt = runtime()?;
     rt.spawn(async move {
-        run_audio_align(job_id, req, started_at, queue).await;
+        run_audio_align(job_id, req, started_at, started_wall_unix_ms, queue).await;
     });
     Ok(job_id)
 }
@@ -158,6 +167,7 @@ async fn run_audio_align(
     job_id: u64,
     req: AudioAlignRequest,
     started_at: std::time::Instant,
+    started_wall_unix_ms: u64,
     queue: Arc<EventQueue<MediaEvent>>,
 ) {
     let video_id = req.video_id.trim().to_owned();
@@ -167,8 +177,10 @@ async fn run_audio_align(
     let capture_buffer = Arc::new(CaptureBuffer {
         raw: Mutex::new(Vec::new()),
         started_at,
+        started_wall_unix_ms,
         first_packet_delay_ms: Mutex::new(None),
         first_audible_delay_ms: Mutex::new(None),
+        last_packet_delay_ms: Mutex::new(0),
     });
     captures().lock().insert(job_id as i64, Arc::clone(&capture_buffer));
 
@@ -211,24 +223,90 @@ async fn run_audio_align(
     };
 
     let fetch_req = req.clone();
-    let fetch_task = tokio::spawn(async move { fetch_reference_features(&fetch_req).await });
-    tokio::time::sleep(Duration::from_secs(CAPTURE_SECONDS)).await;
+    let mut fetch_task = tokio::spawn(async move { fetch_reference_features(&fetch_req).await });
+    let mut fetched: Option<Result<(String, Arc<BandFeatures>), String>> = None;
+    let mut elapsed_secs = 0u64;
 
+    // Stop early only with a strong match; otherwise keep capturing to 30 s.
+    for checkpoint in EARLY_CHECK_SECONDS {
+        tokio::time::sleep(Duration::from_secs(checkpoint - elapsed_secs)).await;
+        elapsed_secs = checkpoint;
+        if fetched.is_none() && fetch_task.is_finished() {
+            fetched = Some(match (&mut fetch_task).await {
+                Ok(result) => result,
+                Err(_) => Err("reference fetch task failed".to_owned()),
+            });
+        }
+        match &fetched {
+            Some(Err(reason)) => {
+                stop_loopback(handle);
+                captures().lock().remove(&(job_id as i64));
+                emit_failure(
+                    &queue,
+                    job_id,
+                    &video_id,
+                    &track_key,
+                    playback_position_sec,
+                    reason.clone(),
+                );
+                return;
+            }
+            Some(Ok((studio_video_id, reference))) => {
+                let (
+                    raw,
+                    capture_delay_ms,
+                    first_audible_delay_ms,
+                    captured_duration_sec,
+                    captured_end_unix_ms,
+                ) = snapshot_capture(&capture_buffer, &format);
+                let reference_for_check = Arc::clone(reference);
+                let check_format = format;
+                let check = spawn_blocking(move || {
+                    align_capture(&raw, &check_format, &reference_for_check)
+                })
+                .await;
+                if let Ok(Ok(hit)) = check
+                    && hit.confidence >= EARLY_MIN_CONFIDENCE
+                {
+                    stop_loopback(handle);
+                    captures().lock().remove(&(job_id as i64));
+                    emit_success(
+                        &queue,
+                        job_id,
+                        &video_id,
+                        &track_key,
+                        playback_position_sec,
+                        req.playback_rate,
+                        capture_delay_ms,
+                        first_audible_delay_ms,
+                        captured_duration_sec,
+                        captured_end_unix_ms,
+                        studio_video_id,
+                        reference.duration_secs(),
+                        hit,
+                    );
+                    return;
+                }
+            }
+            None => {}
+        }
+    }
+
+    tokio::time::sleep(Duration::from_secs(
+        CAPTURE_SECONDS.saturating_sub(elapsed_secs),
+    ))
+    .await;
     stop_loopback(handle);
     let taken = captures().lock().remove(&(job_id as i64));
-    let (raw, capture_delay_ms, first_audible_delay_ms) = taken.map_or_else(
-        || (Vec::new(), 0, 0),
-        |buf| {
-            let raw = buf.raw.lock().clone();
-            let delay = buf.first_packet_delay_ms.lock().unwrap_or(0);
-            let audible = buf.first_audible_delay_ms.lock().unwrap_or(0);
-            (raw, delay, audible)
-        },
-    );
+    let (raw, capture_delay_ms, first_audible_delay_ms, captured_duration_sec, captured_end_unix_ms) =
+        taken.map_or_else(
+            || (Vec::new(), 0, 0, 0.0, 0),
+            |buf| snapshot_capture(&buf, &format),
+        );
 
-    let (studio_video_id, reference) = match tokio::time::timeout(Duration::from_secs(10), fetch_task).await {
-        Ok(Ok(Ok(result))) => result,
-        Ok(Ok(Err(reason))) => {
+    let (studio_video_id, reference) = match fetched {
+        Some(Ok(result)) => result,
+        Some(Err(reason)) => {
             emit_failure(
                 &queue,
                 job_id,
@@ -239,33 +317,37 @@ async fn run_audio_align(
             );
             return;
         }
-        Ok(Err(_)) | Err(_) => {
-            emit_failure(
-                &queue,
-                job_id,
-                &video_id,
-                &track_key,
-                playback_position_sec,
-                "reference fetch task failed".to_owned(),
-            );
-            return;
-        }
+        None => match tokio::time::timeout(Duration::from_secs(10), fetch_task).await {
+            Ok(Ok(Ok(result))) => result,
+            Ok(Ok(Err(reason))) => {
+                emit_failure(
+                    &queue,
+                    job_id,
+                    &video_id,
+                    &track_key,
+                    playback_position_sec,
+                    reason,
+                );
+                return;
+            }
+            Ok(Err(_)) | Err(_) => {
+                emit_failure(
+                    &queue,
+                    job_id,
+                    &video_id,
+                    &track_key,
+                    playback_position_sec,
+                    "reference fetch task failed".to_owned(),
+                );
+                return;
+            }
+        },
     };
 
-    let reference_duration_secs = reference.duration_secs();
     let capture_format = format;
-    let alignment = spawn_blocking(move || {
-        let mono = raw_pcm_to_mono(&raw, &capture_format);
-        if mono.len() < 8_000 {
-            return Err("captured audio too short".to_owned());
-        }
-        let captured_features =
-            extract_band_features(&mono, u32::try_from(capture_format.sample_rate).unwrap_or(0));
-        let hit = align_audio_features(&captured_features, &reference)
-            .ok_or_else(|| "no confident audio match".to_owned())?;
-        Ok(hit)
-    })
-    .await;
+    let reference_for_final = Arc::clone(&reference);
+    let alignment =
+        spawn_blocking(move || align_capture(&raw, &capture_format, &reference_for_final)).await;
 
     let hit = match alignment {
         Ok(Ok(hit)) => hit,
@@ -293,27 +375,101 @@ async fn run_audio_align(
         }
     };
 
-    let (effective_pos, intercept) = compute_effective_intercept(
+    emit_success(
+        &queue,
+        job_id,
+        &video_id,
+        &track_key,
         playback_position_sec,
         req.playback_rate,
+        capture_delay_ms,
+        first_audible_delay_ms,
+        captured_duration_sec,
+        captured_end_unix_ms,
+        &studio_video_id,
+        reference.duration_secs(),
+        hit,
+    );
+}
+
+fn align_capture(
+    raw: &[u8],
+    format: &LoopbackFormat,
+    reference: &BandFeatures,
+) -> Result<AlignmentMatch, String> {
+    let mono = raw_pcm_to_mono(raw, format);
+    if mono.len() < 8_000 {
+        return Err("captured audio too short".to_owned());
+    }
+    let captured_features =
+        extract_band_features(&mono, u32::try_from(format.sample_rate).unwrap_or(0));
+    align_audio_features(&captured_features, reference)
+        .ok_or_else(|| "no confident audio match".to_owned())
+}
+
+fn snapshot_capture(
+    buffer: &CaptureBuffer,
+    format: &LoopbackFormat,
+) -> (Vec<u8>, u64, u64, f64, u64) {
+    let raw = buffer.raw.lock().clone();
+    let delay = buffer.first_packet_delay_ms.lock().unwrap_or(0);
+    let audible = buffer.first_audible_delay_ms.lock().unwrap_or(0);
+    let duration_sec = capture_audio_duration_secs(raw.len(), format);
+    let last_packet_ms = *buffer.last_packet_delay_ms.lock();
+    let end_unix_ms = buffer.started_wall_unix_ms.saturating_add(last_packet_ms);
+    (raw, delay, audible, duration_sec, end_unix_ms)
+}
+
+fn capture_audio_duration_secs(len_bytes: usize, format: &LoopbackFormat) -> f64 {
+    let sample_rate = usize::try_from(format.sample_rate.max(0)).unwrap_or(0);
+    let channels = usize::try_from(format.channels.max(1)).unwrap_or(1);
+    let bytes_per_sample = usize::try_from(format.bits_per_sample / 8).unwrap_or(0);
+    let frame_bytes = channels.saturating_mul(bytes_per_sample);
+    if sample_rate == 0 || frame_bytes == 0 {
+        return 0.0;
+    }
+    (len_bytes / frame_bytes) as f64 / sample_rate as f64
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_success(
+    queue: &EventQueue<MediaEvent>,
+    job_id: u64,
+    video_id: &str,
+    track_key: &str,
+    playback_position_sec: f64,
+    playback_rate: f64,
+    capture_delay_ms: u64,
+    first_audible_delay_ms: u64,
+    captured_duration_sec: f64,
+    captured_end_unix_ms: u64,
+    studio_video_id: &str,
+    reference_duration_secs: f64,
+    hit: AlignmentMatch,
+) {
+    let (effective_pos, intercept) = compute_effective_intercept(
+        playback_position_sec,
+        playback_rate,
         capture_delay_ms,
         hit.speed,
         hit.shift_sec,
     );
     let _ = queue.push(MediaEvent::AudioAlignCompleted {
         job_id,
-        video_id,
-        track_key,
+        video_id: video_id.to_owned(),
+        track_key: track_key.to_owned(),
         ok: true,
         speed: hit.speed,
         intercept,
         shift_sec: hit.shift_sec,
         confidence: hit.confidence,
         playback_position_sec: effective_pos,
-        studio_video_id,
+        studio_video_id: studio_video_id.to_owned(),
         reference_duration_secs,
         capture_delay_ms,
         first_audible_delay_ms,
+        captured_duration_sec,
+        captured_end_unix_ms,
         reason: String::new(),
     });
 }
@@ -340,6 +496,8 @@ fn emit_failure(
         reference_duration_secs: 0.0,
         capture_delay_ms: 0,
         first_audible_delay_ms: 0,
+        captured_duration_sec: 0.0,
+        captured_end_unix_ms: 0,
         reason,
     });
 }
@@ -448,16 +606,36 @@ async fn fetch_reference_features(
     Ok(entry)
 }
 
+/// Strips a featured-artist credit from the song title for studio-reference
+/// search and matching. Music-video titles often put the guest in the title
+/// ("Bring Me To Life  ft. Paul McCoy"), while the studio track is just
+/// "Bring Me To Life".
+fn strip_featured_from_title(title: &str) -> String {
+    let collapsed = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = collapsed.to_ascii_lowercase();
+    for marker in [" ft. ", " feat. ", " featuring "] {
+        if let Some(pos) = lower.find(marker) {
+            let head = collapsed[..pos].trim();
+            if !head.is_empty() {
+                return head.to_owned();
+            }
+        }
+    }
+    collapsed
+}
+
 async fn search_studio_video_id(
     client: &reqwest::Client,
     title: &str,
     artist: &str,
     duration_seconds: i64,
 ) -> Result<(String, String), String> {
-    let query = if artist.is_empty() {
-        title.to_owned()
+    let studio_title = strip_featured_from_title(title);
+    let studio_artist = artist.split_whitespace().collect::<Vec<_>>().join(" ");
+    let query = if studio_artist.is_empty() {
+        studio_title.clone()
     } else {
-        format!("{title} {artist}")
+        format!("{studio_title} {studio_artist}")
     };
     let body = serde_json::json!({
         "query": query,
@@ -489,15 +667,25 @@ async fn search_studio_video_id(
     let bytes = read_limited_bytes(resp, MAX_TEXT_RESPONSE_BYTES)
         .await
         .ok_or_else(|| "YouTube Music search response too large".to_owned())?;
-    let video_id = extract_ytm_search_video_id(
-        &bytes,
-        LyricsLookupMeta {
-            title,
-            artist,
-            duration_secs: duration_seconds,
-        },
-    )
-    .ok_or_else(|| "no matching studio track found".to_owned())?;
+    // A fan-made edit can be much longer than the studio track. First try the
+    // exact duration, then accept the best title/artist match without a
+    // duration gate so the studio reference is still found.
+    let meta = LyricsLookupMeta {
+        title: &studio_title,
+        artist: &studio_artist,
+        duration_secs: duration_seconds,
+    };
+    let video_id = extract_ytm_search_video_id(&bytes, meta)
+        .or_else(|| {
+            extract_ytm_search_video_id(
+                &bytes,
+                LyricsLookupMeta {
+                    duration_secs: 0,
+                    ..meta
+                },
+            )
+        })
+        .ok_or_else(|| "no matching studio track found".to_owned())?;
     let visitor_data = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .and_then(|root| {
@@ -1008,6 +1196,39 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "live network and Media Foundation decode"]
+    fn live_fetch_flashing_lights_fan_duration_finds_studio_reference() {
+        // The fan-made Alternate Intro video is 341 s, much longer than the
+        // studio track. Searching with the video duration must fall back to the
+        // shorter studio reference instead of failing.
+        let req = AudioAlignRequest {
+            video_id: "fan-edit".to_owned(),
+            track_key: String::new(),
+            title: "Flashing Lights".to_owned(),
+            artist: "Kanye West".to_owned(),
+            duration_seconds: 341,
+            playback_position_sec: 0.0,
+            source_app_id: String::new(),
+            playback_rate: 1.0,
+        };
+        let (studio_id, features) = runtime()
+            .expect("runtime")
+            .block_on(fetch_reference_features(&req))
+            .expect("studio reference fetch and decode");
+        eprintln!(
+            "LIVE-REF fan base id={} duration={:.1}s frames={}",
+            studio_id,
+            features.duration_secs(),
+            features.frames.len()
+        );
+        assert!(
+            features.duration_secs() > 200.0 && features.duration_secs() < 280.0,
+            "expected ~237 s studio track, got {:.1}s",
+            features.duration_secs()
+        );
+    }
+
+    #[test]
     fn computes_effective_pos_and_intercept_with_capture_delay() {
         let (effective_pos, intercept) = compute_effective_intercept(10.0, 1.0, 250, 1.005, 12.3);
         assert!((effective_pos - 10.25).abs() < 1e-6);
@@ -1018,11 +1239,42 @@ mod tests {
     }
 
     #[test]
+    fn strips_featured_artist_from_studio_search_title() {
+        assert_eq!(
+            strip_featured_from_title("Bring Me To Life  ft. Paul McCoy"),
+            "Bring Me To Life"
+        );
+        assert_eq!(
+            strip_featured_from_title("Song feat. Guest Artist"),
+            "Song"
+        );
+        assert_eq!(
+            strip_featured_from_title("Song featuring Guest"),
+            "Song"
+        );
+        assert_eq!(strip_featured_from_title("Plain  Song"), "Plain Song");
+    }
+
+    #[test]
     fn converts_stereo_pcm_to_mono() {
         let mono = pcm_i16_to_mono(&[32767, -32768, 16384, 16384], 2);
         assert_eq!(mono.len(), 2);
         assert!(mono[0].abs() < 0.001);
         assert!((mono[1] - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn capture_duration_uses_pcm_length() {
+        let format = LoopbackFormat {
+            sample_rate: 48_000,
+            channels: 2,
+            bits_per_sample: 16,
+            is_float: false,
+        };
+        // One second of stereo 16-bit PCM: 48000 frames * 4 bytes.
+        let duration = capture_audio_duration_secs(48_000 * 4, &format);
+        assert!((duration - 1.0).abs() < 1e-9, "duration {duration}");
+        assert_eq!(capture_audio_duration_secs(0, &format), 0.0);
     }
 
     #[test]

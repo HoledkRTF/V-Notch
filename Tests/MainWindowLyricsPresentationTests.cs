@@ -69,6 +69,20 @@ public sealed class MainWindowLyricsPresentationTests
     }
 
     [Fact]
+    public void AlternateIntroTitleKeepsBracketsAndFallsBackToBaseTrack()
+    {
+        MethodInfo method = typeof(MainWindow).GetMethod(
+            "ExtractGlobalTrackAndArtist",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var parsed = ((string BaseTrack, string VersionedTrack, string Artist))method.Invoke(
+            null,
+            new object?[] { "Kanye West - Flashing Lights (Alternate Intro)", "Kanye West" })!;
+        Assert.Equal("Flashing Lights", parsed.BaseTrack);
+        Assert.Equal("Flashing Lights (Alternate Intro)", parsed.VersionedTrack);
+        Assert.Equal("Kanye West", parsed.Artist);
+    }
+
+    [Fact]
     public void AudioAlignmentSkipsOnlyNearTheTrackEnd()
     {
         Assert.True(MainWindow.IsNearTrackEndForAudioAlign(187.66, 188));
@@ -77,6 +91,30 @@ public sealed class MainWindowLyricsPresentationTests
         Assert.False(MainWindow.IsNearTrackEndForAudioAlign(240, 265));
         Assert.True(MainWindow.IsNearTrackEndForAudioAlign(245, 265));
         Assert.False(MainWindow.IsNearTrackEndForAudioAlign(50, 0));
+    }
+
+    [Fact]
+    public void AudioAlignmentRetryDelaySpreadsAttemptsAcrossLongEdits()
+    {
+        // Short video: keep the 8 s minimum delay.
+        Assert.Equal(8.0, MainWindow.NextAudioAlignRetryDelay(341, 30, 1, 10).TotalSeconds, 1);
+        // Longer edit: wait longer between captures so attempts span the track.
+        Assert.InRange(MainWindow.NextAudioAlignRetryDelay(600, 30, 1, 10).TotalSeconds, 30.0, 40.0);
+        Assert.Equal(20.0, MainWindow.NextAudioAlignRetryDelay(0, 30, 1, 10).TotalSeconds, 1);
+    }
+
+    [Fact]
+    public void FailedAlignmentHidesLyricsThatDoNotFitTheEdit()
+    {
+        Assert.True(MainWindow.ShouldHideUnsyncedLyrics(341, 220, VNotch.UI.TimeMapKind.None));
+        Assert.False(MainWindow.ShouldHideUnsyncedLyrics(341, 220, VNotch.UI.TimeMapKind.AudioAlign));
+        Assert.False(MainWindow.ShouldHideUnsyncedLyrics(240, 220, VNotch.UI.TimeMapKind.None));
+        // Alternate-version edits stay hidden until alignment, even when the
+        // provider stretches its line times to fit the video length.
+        Assert.True(MainWindow.ShouldHideUnsyncedLyrics(341, 301, VNotch.UI.TimeMapKind.None, versionedEdit: true));
+        Assert.False(MainWindow.ShouldHideUnsyncedLyrics(341, 301, VNotch.UI.TimeMapKind.AudioAlign, versionedEdit: true));
+        Assert.True(MainWindow.IsVersionedLyricEdit("Kanye West - Flashing Lights (Alternate Intro)", "Kanye West"));
+        Assert.False(MainWindow.IsVersionedLyricEdit("Faouzia - PORCELAIN (Official Music Video)", "Faouzia"));
     }
 
     [Fact]
@@ -658,7 +696,7 @@ public sealed class MainWindowLyricsPresentationTests
     }
 
     [Fact]
-    public void AudioAlignmentMapsPlaybackTimeToStudioTimelineBeforeLeadIn() => SharedStaTestRunner.Run(() =>
+    public void AudioAlignmentMapsPlaybackTimeToStudioTimelineWithoutExtraLeadIn() => SharedStaTestRunner.Run(() =>
     {
         using var fixture = CreateFixture();
         var window = fixture.Window;
@@ -684,8 +722,13 @@ public sealed class MainWindowLyricsPresentationTests
             out _));
 
         var playback = ((TimeSpan Position, bool Playing))Invoke(window, "GetLyricsPlayback")!;
-        double expected = (1.004 * 100.0 - 90.0) + 0.7;
-        Assert.Equal(expected, playback.Position.TotalSeconds, 2);
+        // Audio alignment maps to the audible studio timeline. Only the visual
+        // line delay is added back so displayed lines keep matching that time;
+        // no extra 700 ms anticipation is applied on top of the aligned map.
+        double mapped = 1.004 * 100.0 - 90.0;
+        Assert.Equal(mapped + 0.3, playback.Position.TotalSeconds, 2);
+        TimeSpan displayed = playback.Position - TimeSpan.FromMilliseconds(300);
+        Assert.Equal(mapped, displayed.TotalSeconds, 2);
     });
 
     [Fact]
@@ -802,6 +845,36 @@ public sealed class MainWindowLyricsPresentationTests
         Assert.Equal("Who is inside me", lines[1].Translation);
         Assert.Null(lines[1].Romanization);
         Assert.Equal(TimeSpan.FromSeconds(5), lines[0].Time);
+    }
+
+    [Fact]
+    public void AudioAlignmentAnchorsInterceptAtCaptureEndToIgnoreStaleStartClock()
+    {
+        // Live Flashing Lights capture: stale request clock 125.27 s, 17 s capture
+        // with 2.41 s leading silence, shift 38.82 s, raw clock at capture end 140.85 s.
+        // The old start anchor gave intercept -86.45 s (start 86.45 s); the capture
+        // end anchor gives about 85.1 s, close to the offline 84.92 s song start.
+        double intercept = MainWindow.ComputeAnchoredIntercept(38.82, 1.0, 16.93, 140.85, -86.45);
+        Assert.InRange(intercept, -85.2, -85.0);
+        Assert.InRange(-intercept, 85.0, 85.2);
+        // Missing capture data falls back to the Rust value.
+        Assert.Equal(-86.45, MainWindow.ComputeAnchoredIntercept(38.82, 1.0, 0.0, 140.85, -86.45));
+        Assert.Equal(-86.45, MainWindow.ComputeAnchoredIntercept(38.82, 1.0, 16.93, -1.0, -86.45));
+        Assert.True(MainWindow.IsPlausibleStudioStart(-intercept, 237.4, 341.1));
+    }
+
+    [Fact]
+    public void AudioMatchPastVideoEndIsRejectedButRealMatchesPass()
+    {
+        // Clean fan edit: true match at 135 s maps the song to 85.14 s and ends inside the video.
+        Assert.True(MainWindow.IsPlausibleStudioPlacement(135, 50.14, 0.9995, 237.4, 322.68));
+        // Fan reupload: song starts at 85 s inside a 341 s video.
+        Assert.True(MainWindow.IsPlausibleStudioPlacement(120, 35, 1.0, 237.4, 341.1));
+        // False 240 s match that made the song end at about 386 s in a 322.7 s video.
+        Assert.False(MainWindow.IsPlausibleStudioPlacement(240, 91.22, 0.9995, 237.4, 322.68));
+        // Missing lengths do not reject anything.
+        Assert.True(MainWindow.IsPlausibleStudioPlacement(240, 91.22, 1.0, 0, 322.68));
+        Assert.True(MainWindow.IsPlausibleStudioPlacement(240, 91.22, 1.0, 237.4, 0));
     }
 
     private static GreetingAcceptanceTests.MainWindowFixture CreateFixture() => new("en", greeting: false,

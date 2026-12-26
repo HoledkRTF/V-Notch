@@ -181,7 +181,7 @@ fn score_json_candidate(
 ) -> i32 {
     let attrs = item.get("attributes").unwrap_or(item);
     let title = candidate_title(attrs);
-    if has_edition_mismatch(meta.title, &title) || has_edition_mismatch(&title, meta.title) {
+    if has_edition_mismatch(meta.title, &title) {
         return 0;
     }
     let artist = extract_candidate_artist(attrs);
@@ -522,7 +522,7 @@ fn score_ytm_search_candidate(
     // A studio reference must be the same edition as the playing track:
     // an `Extended Spanish` stream must not align to an `Extended English` or
     // plain studio upload with a different arrangement.
-    if has_edition_mismatch(raw_title, &title) || has_edition_mismatch(&title, raw_title) {
+    if has_edition_mismatch(raw_title, &title) {
         return None;
     }
     let artist = columns

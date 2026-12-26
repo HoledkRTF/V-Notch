@@ -7,7 +7,9 @@ use std::time::Duration;
 use reqwest::{Client, StatusCode, Url};
 use tokio::sync::OnceCell;
 use vnotch_core::foundation::catalog::{CatalogKind, CatalogQuery, catalog_select};
-use vnotch_core::foundation::catalog_match::lyrics_normalize_for_matching;
+use vnotch_core::foundation::catalog_match::{
+    lyrics_header_has_edition_mismatch, lyrics_normalize_for_matching,
+};
 use vnotch_core::lyrics::{
     LyricFormatKind, LyricsLookupMeta, LyricsProvider, LyricsSyncTier, MusixmatchMacroResult,
     ParsedLyrics, ProviderPayloadResult, classify_sync_tier, decode_html_entities,
@@ -455,6 +457,13 @@ fn choose_binilyrics_url(
         } else {
             0
         };
+        // BiniLyrics timing belongs to the listed release duration. A record
+        // whose duration differs by more than a few seconds is a different cut
+        // (for example a version with a shorter intro) and would drift out of
+        // sync; let the other providers race for a closer record instead.
+        if meta.duration_secs > 0 && cand_secs > 0.0 && diff > 6 {
+            continue;
+        }
         let better = best.as_ref().is_none_or(|(best_tier, best_diff, _)| {
             tier > *best_tier || (tier == *best_tier && diff < *best_diff)
         });
@@ -1005,7 +1014,7 @@ async fn fetch_kugou(client: &Client, req: &LyricsFetchRequestJson) -> ProviderO
     let Some((id, key)) = select_kugou_candidate(&bytes, req) else {
         return ProviderOutcome::Miss;
     };
-    fetch_kugou_download(client, &id, &key).await
+    fetch_kugou_download(client, &id, &key, req).await
 }
 
 fn select_kugou_candidate(bytes: &[u8], req: &LyricsFetchRequestJson) -> Option<(String, String)> {
@@ -1025,7 +1034,12 @@ fn select_kugou_candidate(bytes: &[u8], req: &LyricsFetchRequestJson) -> Option<
     Some((sel.text, sel.key))
 }
 
-async fn fetch_kugou_download(client: &Client, id: &str, accesskey: &str) -> ProviderOutcome {
+async fn fetch_kugou_download(
+    client: &Client,
+    id: &str,
+    accesskey: &str,
+    req: &LyricsFetchRequestJson,
+) -> ProviderOutcome {
     if id.is_empty() || accesskey.is_empty() {
         return ProviderOutcome::Miss;
     }
@@ -1048,6 +1062,11 @@ async fn fetch_kugou_download(client: &Client, id: &str, accesskey: &str) -> Pro
         };
         if let Some(bytes) = maybe {
             let out = parse_kugou_download_bytes(&bytes, fmt == "krc");
+            if let ProviderOutcome::Hit(hit) = &out
+                && lyrics_header_has_edition_mismatch(&req.title, &hit.entry.lyrics.text)
+            {
+                return ProviderOutcome::Miss;
+            }
             if !matches!(out, ProviderOutcome::Miss) {
                 return out;
             }

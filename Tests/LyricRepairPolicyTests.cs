@@ -102,4 +102,22 @@ public sealed class LyricRepairPolicyTests
         Assert.False(LyricRepairPolicy.NeedsRepairForStudioDuration(LineRecord("3:03"), 185, 183));
         Assert.False(LyricRepairPolicy.NeedsRepairForStudioDuration(spread, 185, 0));
     }
+
+    [Fact]
+    public void StudioDurationMismatchUnprotectsVideoVerifiedWrongLyrics()
+    {
+        // BetterLyrics returned Car Radio (264.3s) for Drag Path's 265s official video,
+        // while audio alignment proved the underlying studio track is 224s.
+        List<LyricLine> carRadio = LineRecord("4:24.3");
+        List<LyricLine> dragPathWord = WordRecord(224);
+
+        Assert.True(LyricRepairPolicy.IsProtected(carRadio, 265, out _));
+        Assert.True(LyricRepairPolicy.NeedsRepairForStudioDuration(carRadio, 265, 224, hasCaptionMatch: false));
+        Assert.False(LyricRepairPolicy.NeedsRepairForStudioDuration(carRadio, 265, 224, hasCaptionMatch: true));
+        Assert.False(LyricRepairPolicy.NeedsRepairForStudioDuration(dragPathWord, 265, 224, hasCaptionMatch: false));
+
+        // When evaluated against the accepted studio duration (224s), the real
+        // word-timed Drag Path record beats Car Radio (Partial at 264.3s vs 224s).
+        Assert.True(LyricRepairPolicy.IsBetterCandidate(carRadio, 224, dragPathWord, 224));
+    }
 }

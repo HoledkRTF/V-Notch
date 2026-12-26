@@ -188,9 +188,10 @@ pub fn classify_sync_tier(
 
 /// Match confidence from how well the lyric timing span fits the track duration.
 ///
-/// Ordered `Unfit < Unverified < Partial < Verified`. The race arbiter ranks
-/// confidence ahead of sync tier, so a verified line-synced record beats an
-/// unknown-duration or different-cut word/syllable record.
+/// Ordered `Unfit < Unverified < Partial < Verified < Exact`. The race arbiter
+/// ranks confidence ahead of sync tier, so a verified line-synced record beats
+/// an unknown-duration or different-cut word/syllable record, and a record whose
+/// timing ends very close to the track duration beats a looser verified record.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LyricsMatchConfidence {
@@ -202,6 +203,8 @@ pub enum LyricsMatchConfidence {
     Partial = 2,
     /// Timing span ends close to the track duration.
     Verified = 3,
+    /// Timing span ends within a tight tolerance of the track duration.
+    Exact = 4,
 }
 
 /// Returns the end time in seconds of the last timed lyric line or word.
@@ -243,10 +246,14 @@ pub fn candidate_match_confidence(
         return Some(LyricsMatchConfidence::Unfit);
     }
     let tolerance = (duration * 0.10).max(12.0);
-    Some(if uncovered.abs() <= tolerance {
-        LyricsMatchConfidence::Verified
+    if uncovered.abs() > tolerance {
+        return Some(LyricsMatchConfidence::Partial);
+    }
+    let exact_tolerance = (duration * 0.05).max(10.0);
+    Some(if uncovered.abs() <= exact_tolerance {
+        LyricsMatchConfidence::Exact
     } else {
-        LyricsMatchConfidence::Partial
+        LyricsMatchConfidence::Verified
     })
 }
 
@@ -735,11 +742,16 @@ mod tests {
         let near_end = timed("[05:00.00]end");
         assert_eq!(
             candidate_match_confidence(&near_end, 300),
-            Some(LyricsMatchConfidence::Verified)
+            Some(LyricsMatchConfidence::Exact)
         );
         assert_eq!(
             candidate_match_confidence(&near_end, 0),
             Some(LyricsMatchConfidence::Unverified)
+        );
+        let verified = timed("[04:40.00]end");
+        assert_eq!(
+            candidate_match_confidence(&verified, 300),
+            Some(LyricsMatchConfidence::Verified)
         );
         let loose = timed("[04:10.00]end");
         assert_eq!(
@@ -754,6 +766,7 @@ mod tests {
         assert!(LyricsMatchConfidence::Unfit < LyricsMatchConfidence::Unverified);
         assert!(LyricsMatchConfidence::Unverified < LyricsMatchConfidence::Partial);
         assert!(LyricsMatchConfidence::Partial < LyricsMatchConfidence::Verified);
+        assert!(LyricsMatchConfidence::Verified < LyricsMatchConfidence::Exact);
     }
 
     #[test]

@@ -22,7 +22,6 @@ pub const HOP_MS: u32 = 10;
 
 const MIN_FREQ_HZ: f64 = 60.0;
 const MAX_FREQ_HZ: f64 = 3_800.0;
-const MAX_SHIFT_SEC: f64 = 120.0;
 const MIN_SPEED: f64 = 0.99;
 const MAX_SPEED: f64 = 1.01;
 const WINDOW_FRAMES: usize = 400; // 4 s at 10 ms per frame
@@ -216,7 +215,14 @@ pub fn align_audio_features(
         return None;
     }
     let hop_sec = f64::from(captured.hop_ms) / 1000.0;
-    let max_shift_frames = (MAX_SHIFT_SEC / hop_sec).round() as isize;
+    // A capture inside a long or fan-made edit can land anywhere in the
+    // reference track, so search every positive offset that fits inside the
+    // reference. Negative shifts only need to cover the captured pre-roll.
+    let coarse_shift_step = 20isize;
+    let max_shift_frames =
+        (reference.frames.len() as isize / coarse_shift_step) * coarse_shift_step;
+    let min_shift_frames =
+        -((captured.frames.len() as isize / coarse_shift_step) * coarse_shift_step);
 
     // Coarse grid: 200 ms hop, 200 ms shift step, 0.5% speed step.
     let coarse_windows = prepare_windows(captured, 20);
@@ -224,10 +230,13 @@ pub fn align_audio_features(
         return None;
     }
     let coarse_speeds = [0.99, 0.995, 1.0, 1.005, 1.01];
-    let coarse_shift_step = 20isize;
     let mut best_coarse = (f32::NEG_INFINITY, 1.0_f64, 0isize);
-    let mut shift = -max_shift_frames;
+    // Keep the best score for each coarse shift so the peak margin check does
+    // not need a second full scan over the reference track.
+    let mut coarse_best_by_shift: Vec<(isize, f32)> = Vec::new();
+    let mut shift = min_shift_frames;
     while shift <= max_shift_frames {
+        let mut best_for_shift = f32::NEG_INFINITY;
         for &speed in &coarse_speeds {
             let score = score_windows(
                 &coarse_windows,
@@ -236,12 +245,16 @@ pub fn align_audio_features(
                 speed,
                 shift as f64,
             );
-            if let Some(avg) = score
-                && avg > best_coarse.0
-            {
-                best_coarse = (avg, speed, shift);
+            if let Some(avg) = score {
+                if avg > best_for_shift {
+                    best_for_shift = avg;
+                }
+                if avg > best_coarse.0 {
+                    best_coarse = (avg, speed, shift);
+                }
             }
         }
+        coarse_best_by_shift.push((shift, best_for_shift));
         shift += coarse_shift_step;
     }
     if !best_coarse.0.is_finite() {
@@ -251,23 +264,10 @@ pub fn align_audio_features(
     // Margin check: the winning coarse peak must beat peaks at least 1 s away.
     let exclude_frames = (1.0 / hop_sec).round() as isize;
     let mut best_outside = f32::NEG_INFINITY;
-    let mut out_shift = -max_shift_frames;
-    while out_shift <= max_shift_frames {
-        if (out_shift - best_coarse.2).abs() >= exclude_frames {
-            for &speed in &coarse_speeds {
-                if let Some(avg) = score_windows(
-                    &coarse_windows,
-                    captured,
-                    reference,
-                    speed,
-                    out_shift as f64,
-                ) && avg > best_outside
-                {
-                    best_outside = avg;
-                }
-            }
+    for &(out_shift, score) in &coarse_best_by_shift {
+        if (out_shift - best_coarse.2).abs() >= exclude_frames && score > best_outside {
+            best_outside = score;
         }
-        out_shift += coarse_shift_step;
     }
     let coarse_margin = best_coarse.0 - best_outside;
     if coarse_margin < MIN_PEAK_MARGIN {
@@ -553,6 +553,41 @@ mod tests {
         assert!((hit.speed - 1.0).abs() < 0.001, "speed was {}", hit.speed);
         assert!(
             (hit.shift_sec - 8.5).abs() < 0.08,
+            "shift was {}",
+            hit.shift_sec
+        );
+    }
+
+    #[test]
+    fn aligns_short_capture_after_intro_preroll() {
+        let reference = reference_audio();
+        let reference_features = extract_band_features(&reference, TARGET_SAMPLE_RATE);
+        // First 1.76 s is silence before the studio reference starts.
+        let captured = make_capture(&reference, 1.0, -1.76, 17.0);
+        let captured_features = extract_band_features(&captured, TARGET_SAMPLE_RATE);
+        let hit = align_audio_features(&captured_features, &reference_features)
+            .expect("expected alignment from a 17 s capture with pre-roll");
+        assert!((hit.speed - 1.0).abs() < 0.002, "speed was {}", hit.speed);
+        assert!(
+            (hit.shift_sec + 1.76).abs() < 0.15,
+            "shift was {}",
+            hit.shift_sec
+        );
+        assert!(hit.confidence >= 0.65, "confidence was {}", hit.confidence);
+        assert!(hit.windows_matched >= 2);
+    }
+
+    #[test]
+    fn aligns_capture_past_old_positive_shift_limit() {
+        let reference = synth_signal(160.0, 7);
+        let reference_features = extract_band_features(&reference, TARGET_SAMPLE_RATE);
+        let captured = make_capture(&reference, 1.0, 132.5, 24.0);
+        let captured_features = extract_band_features(&captured, TARGET_SAMPLE_RATE);
+        let hit = align_audio_features(&captured_features, &reference_features)
+            .expect("expected alignment past the old 120 s shift limit");
+        assert!((hit.speed - 1.0).abs() < 0.001, "speed was {}", hit.speed);
+        assert!(
+            (hit.shift_sec - 132.5).abs() < 0.12,
             "shift was {}",
             hit.shift_sec
         );

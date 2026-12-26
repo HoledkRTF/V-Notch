@@ -37,30 +37,52 @@ def shard_for(class_name):
     return int.from_bytes(hashlib.sha256(class_name.encode()).digest()[:4], "little") % 4
 
 
+_NAMESPACE_RE = re.compile(r"^namespace\s+([\w.]+)\s*;", re.M)
+_DECLARATION_RE = re.compile(
+    r"^(?:public|internal)\s+(?:(?:sealed|abstract|partial|static)\s+)*"
+    r"(class|struct|record|interface|enum)\s+(\w+)([^\r\n]*)", re.M)
+_DECLARED_TYPE_RE = re.compile(r"\b(?:class|record|struct|interface|enum)\s+\w+")
+_FACT_RE = re.compile(r"\[\s*(?:Fact|Theory)\b")
+_WORD_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+# Bytes outside _WORD_CHARS become separators. Non-ASCII bytes split too, which can only
+# add references (shared classes), never drop one.
+_WORD_BREAK_BYTES = bytes(c if c in _WORD_CHARS else 32 for c in range(256))
+
+
 def test_owners(sources):
     """Only isolate ordinary, self-contained test classes; ambiguous files are shared."""
-    references = Counter(word for source in sources.values()
-                         for word in set(re.findall(r"\b[A-Za-z_]\w*\b", source)))
-    owners = {}
+    parsed = []
+    names = set()
     for path, source in sources.items():
-        namespace = re.search(r"^namespace\s+([\w.]+)\s*;", source, re.M)
-        declarations = re.findall(
-            r"^(?:public|internal)\s+(?:(?:sealed|abstract|partial|static)\s+)*"
-            r"(class|struct|record|interface|enum)\s+(\w+)([^\r\n]*)", source, re.M)
+        namespace = _NAMESPACE_RE.search(source)
+        declarations = _DECLARATION_RE.findall(source)
         if not namespace or len(declarations) != 1:
             continue
         kind, name, tail = declarations[0]
-        if kind != "class" or references[name] != 1 or "<" in tail:
+        if kind != "class" or "<" in tail:
             continue
         # Nested test classes have their own fully qualified names and shard assignment.
-        if len(re.findall(r"\b(?:class|record|struct|interface|enum)\s+\w+", source)) != 1:
+        if len(_DECLARED_TYPE_RE.findall(source)) != 1:
             continue
         if ":" in tail and any(base.strip() not in ("IDisposable", "IAsyncLifetime")
                                for base in tail.split(":", 1)[1].strip(" { ").split(",")):
             continue
-        if not re.search(r"\[\s*(?:Fact|Theory)\b", source):
+        if not _FACT_RE.search(source):
             continue
-        jobs = {f"windows-{shard_for(namespace[1] + '.' + name)}"}
+        parsed.append((path, namespace[1] + "." + name, name, source))
+        # Non-ASCII names are not tracked, so they stay shared (references[name] == 0).
+        if name.isascii():
+            names.add(name)
+    encoded = {name.encode("ascii"): name for name in names}
+    references = Counter()
+    for source in sources.values():
+        tokens = set(source.encode("utf-8").translate(_WORD_BREAK_BYTES).split())
+        references.update(encoded[token] for token in tokens & encoded.keys())
+    owners = {}
+    for path, qualified, name, source in parsed:
+        if references[name] != 1:
+            continue
+        jobs = {f"windows-{shard_for(qualified)}"}
         # A class can also participate in separately filtered test phases.
         for category, job in (("DesktopIntegration", "desktop"), ("Performance", "windows-0"),
                               ("ArchitectureScale", "windows-1")):
@@ -68,6 +90,10 @@ def test_owners(sources):
                 jobs.add(job)
         owners[path] = jobs
     return owners
+
+
+def needs_test_owners(kind):
+    return kind == "desktop" or kind.startswith("windows-")
 
 
 def relevant(kind, path, owners):
@@ -84,13 +110,14 @@ def relevant(kind, path, owners):
 
 
 def fingerprint(kind, entries, sources, environment):
-    owners = test_owners(sources)
+    # Only managed test jobs use test-class ownership; other jobs hash every relevant entry.
+    owners = test_owners(sources) if needs_test_owners(kind) else {}
     inputs = sorted((path, identity) for path, identity in entries.items() if relevant(kind, path, owners))
     data = json.dumps([kind, environment, inputs], sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(data).hexdigest()
 
 
-def tracked_inputs(root):
+def tracked_inputs(root, include_sources=True):
     listing = subprocess.run(["git", "ls-tree", "-rz", "HEAD"], cwd=root,
                              check=True, capture_output=True).stdout
     entries = {}
@@ -99,7 +126,7 @@ def tracked_inputs(root):
             identity, path = item.decode("utf-8").split("\t", 1)
             entries[path] = identity
     sources = {path: (root / path).read_text(encoding="utf-8-sig") for path in entries
-               if path.startswith("Tests/") and path.endswith(".cs")}
+               if path.startswith("Tests/") and path.endswith(".cs")} if include_sources else {}
     return entries, sources
 
 
@@ -213,7 +240,7 @@ def main():
         context = {name: env.get(name, "") for name in
                    ("GITHUB_REPOSITORY", "GITHUB_REF", "RUNNER_OS", "RUNNER_ARCH", "ImageOS", "ImageVersion")}
         context["utc_day"] = datetime.now(timezone.utc).date().isoformat()
-        entries, sources = tracked_inputs(root)
+        entries, sources = tracked_inputs(root, include_sources=needs_test_owners(args.kind))
         output("key", "ci-success-v1-" + fingerprint(args.kind, entries, sources, context))
         return
     key = env["CI_REUSE_KEY"]
